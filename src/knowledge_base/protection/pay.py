@@ -14,11 +14,12 @@ _WORDS = re.compile(
     re.IGNORECASE,
 )
 
-_NUMBER = r"\d[\d,. ]*\d|\d"
+# Repeats are bounded: an uploaded file must not be able to keep a pattern busy.
+_NUMBER = r"\d[\d,. ]{0,20}\d|\d"
 _LARGE = r"(?:hundred|thousand|million|lakhs?|lacs?|crores?)"
 _SPELLED = (
     r"(?:(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty"
-    rf"|seventy|eighty|ninety|a|half a)[ -])+{_LARGE}(?:[ -]{_LARGE})*"
+    rf"|seventy|eighty|ninety|a|half a)[ -]){{1,6}}{_LARGE}(?:[ -]{_LARGE}){{0,3}}"
 )
 _CURRENCY = r"(?:[$€£¥₹₨]|\b(?:usd|eur|gbp|pkr|inr|aed|sar|rs|dollars?|euros?|pounds?|rupees?)\b\.?)"
 _SHORT = r"(?:k|m|mn|lpa)\b"
@@ -36,7 +37,7 @@ _AMOUNT = re.compile(rf"{_MONEY}|{_SPELLED}|\b\d{{1,3}}(?:[,. ]\d{{3}})+\b|\b\d{
 # Beside a pay word any figure counts, but for dates, durations and years.
 _FIGURE = re.compile(
     rf"{_MONEY}|{_SPELLED}|\b(?:five|six|seven)[ -]figures?\b"
-    r"|(?<![\d,.])(?!(?:19|20)\d\d\b(?![,.]\d))\d[\d,.]*(?![\d,.]*\d)(?!(?:st|nd|rd|th)\b)"
+    r"|(?<![\d,.])(?!(?:19|20)\d\d\b(?![,.]\d))\d[\d,.]*+(?!(?:st|nd|rd|th)\b)"
     r"(?!\s?-?(?:days?|weeks?|months?|years?|hours?)\b)",
     re.IGNORECASE,
 )

@@ -50,3 +50,7 @@ def test_a_long_block_is_split_between_sentences_and_then_words() -> None:
     assert all(words(passage.text) <= 4 for passage in passages)
     assert " ".join(passage.text for passage in passages).split() == long.split()
     assert passages[0].text == "One two three."
+
+
+def test_closing_marks_are_no_part_of_a_heading() -> None:
+    assert read_blocks("## Leave ##\nAll staff.") == [Block(("Leave",), "All staff.")]

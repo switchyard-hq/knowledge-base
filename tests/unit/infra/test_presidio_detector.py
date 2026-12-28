@@ -1,3 +1,5 @@
+from time import perf_counter
+
 import pytest
 
 from knowledge_base.infra.presidio_detector import PresidioDetector
@@ -56,3 +58,10 @@ def test_personal_data_is_found_in_full(detector: PresidioDetector, text: str, k
 @pytest.mark.parametrize("text", ORDINARY)
 def test_ordinary_text_is_left_alone(detector: PresidioDetector, text: str) -> None:
     assert detector.find(text) == []
+
+
+@pytest.mark.parametrize("unit", ["1-", "a.", "a@", "a@a."])
+def test_hostile_text_cannot_keep_the_detector_busy(detector: PresidioDetector, unit: str) -> None:
+    started = perf_counter()
+    detector.find(unit * 2_000)
+    assert perf_counter() - started < 10

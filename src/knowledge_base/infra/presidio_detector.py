@@ -43,7 +43,7 @@ _ILLNESS = r"(?:depression|anxiety|cancer|surgery|asthma|diabetes|pregnancy|stre
 # What Presidio does not look for, or finds only for one country.
 # Presidio's own email rule downloads a list of domains when first used.
 _OWN_RULES = {
-    Kind.EMAIL: [r"\b[\w.%+-]+@(?:[a-z0-9-]+\.)+[a-z]{2,}\b"],
+    Kind.EMAIL: [r"\b[\w.%+-]{1,64}@(?:[a-z0-9-]{1,63}\.){1,8}[a-z]{2,24}\b"],
     Kind.BANK_ACCOUNT: [r"\b(?:account|acct|a/c)\s?(?:number|no|#)?\.?\s?[:#]?\s?\d[\d -]{6,20}\d\b"],
     Kind.NATIONAL_ID: [
         r"\b\d{5}-\d{7}-\d\b",

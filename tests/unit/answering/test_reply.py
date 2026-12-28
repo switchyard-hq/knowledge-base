@@ -1,4 +1,5 @@
 import json
+from time import perf_counter
 
 import pytest
 
@@ -70,3 +71,10 @@ def test_passage_text_cannot_leave_its_place_in_the_message() -> None:
     message = json.loads(compose("How long?", [hostile]))
     assert message["question"] == "How long?"
     assert message["passages"][0]["text"] == hostile.text
+
+
+def test_a_hostile_reply_cannot_keep_the_service_busy() -> None:
+    started = perf_counter()
+    with pytest.raises(MalformedReplyError):
+        read_reply("```" + " " * 100_000 + "!", SOURCES)
+    assert perf_counter() - started < 1

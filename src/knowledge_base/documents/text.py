@@ -9,7 +9,7 @@ PASSAGE_TOKENS = 350
 # What the next passage of a section repeats, so an answer cut in two is found.
 OVERLAP_TOKENS = 50
 
-_HEADING = re.compile(r"(#{1,6})\s+(.+?)\s*#*")
+_HEADING = re.compile(r"(#{1,6})[ \t]+(\S.*)")
 _FENCE = ("```", "~~~")
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
@@ -61,7 +61,9 @@ def read_blocks(text: str) -> list[Block]:
         elif heading := _HEADING.fullmatch(line):
             close()
             level = len(heading[1])
-            headings = {above: title for above, title in headings.items() if above < level} | {level: heading[2]}
+            headings = {above: title for above, title in headings.items() if above < level} | {
+                level: heading[2].rstrip("# \t")
+            }
         elif line.strip():
             lines.append(line)
         else:

@@ -18,7 +18,6 @@ For each passage used, copy a short quote from it word for word.
 Reply with one JSON object and nothing else:
 {"found": true, "answer": "... [1]", "citations": [{"id": 1, "quote": "..."}]}"""
 
-_FENCED = re.compile(r"\s*```(?:json)?\s*(.*?)\s*```\s*", re.DOTALL)
 _MARKER = re.compile(r"\s?\[(\d+)\]")
 # A quote this short, such as "the", would prove nothing.
 _SHORTEST_QUOTE = 8
@@ -66,9 +65,8 @@ def compose(question: str, sources: Sequence[Source]) -> str:
 
 def read_reply(raw: str, sources: Sequence[Source]) -> Reply | None:
     """Return the answer and the citations that hold, None if the model found nothing or cited nothing real."""
-    fenced = _FENCED.fullmatch(raw)
     try:
-        reply = json.loads(fenced[1] if fenced else raw)
+        reply = json.loads(_unfenced(raw))
         found, answer, cited = reply["found"], reply.get("answer", ""), reply.get("citations", [])
         claims = [(item["id"], item["quote"]) for item in cited]
     except (ValueError, TypeError, KeyError, AttributeError) as err:
@@ -84,6 +82,14 @@ def read_reply(raw: str, sources: Sequence[Source]) -> Reply | None:
     # A marker for a source that did not hold would point at nothing.
     text = _MARKER.sub(lambda marker: marker[0] if int(marker[1]) in citations else "", answer)
     return Reply(text.strip(), tuple(citations[number] for number in sorted(citations)))
+
+
+def _unfenced(raw: str) -> str:
+    """Return the reply without the Markdown fence some models put around JSON."""
+    text = raw.strip()
+    if text.startswith("```") and text.endswith("```"):
+        return text.strip("`").removeprefix("json")
+    return text
 
 
 def _check(number: object, quote: object, sources: Sequence[Source]) -> Citation | None:

@@ -1,3 +1,5 @@
+from time import perf_counter
+
 import pytest
 
 from knowledge_base.protection.pay import has_pay_column, mentions_amount, mentions_pay, tells_pay
@@ -78,3 +80,12 @@ def test_a_table_with_a_pay_column_is_seen(table: str) -> None:
 )
 def test_other_tables_and_lists_are_not_pay_tables(text: str) -> None:
     assert not has_pay_column(text)
+
+
+@pytest.mark.parametrize("unit", ["1 ", "a ", "1,", "two ", "$1 ", "makes a ", "salary 1 "])
+def test_hostile_text_cannot_keep_the_check_busy(unit: str) -> None:
+    text = unit * 10_000
+    started = perf_counter()
+    tells_pay(text)
+    mentions_amount(text)
+    assert perf_counter() - started < 2
