@@ -6,10 +6,10 @@ UV    ?= uv
 
 # ---- Settings: override on the command line --------------------------------
 
-# The image's name, and the most it may weigh, in MB: the search and
-# detection models and their libraries are most of it.
+# The image's name, and the most it may weigh, in MB: the search model and
+# its libraries are most of it.
 IMAGE        ?= knowledge-base
-IMAGE_MAX_MB ?= 900
+IMAGE_MAX_MB ?= 700
 # The canonical contracts this service's copies must match.
 CONTRACTS_URL ?= https://raw.githubusercontent.com/switchyard-hq/switchyard/main/contracts
 CONTRACTS      = http/team-manager-internal.v1.yaml

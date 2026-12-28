@@ -5,7 +5,7 @@
 #   docker run knowledge-base api      answers questions
 #   docker run knowledge-base worker   processes uploaded files
 #
-# The search and detection models are inside, so nothing is downloaded when it
+# The search model is inside, so nothing is downloaded when it
 # runs and file text never leaves the machine to be indexed.
 
 ARG PYTHON_VERSION=3.12
@@ -36,7 +36,7 @@ RUN cd .venv/lib/python3.12/site-packages \
     && find . -type f \( -name '*.pyx' -o -name '*.pxd' -o -name '*.c' -o -name '*.cpp' -o -name '*.h' -o -name '*.hpp' -o -name '*.pyi' \) -delete \
     && chmod -R a+rX /models \
     && HF_HUB_OFFLINE=1 /app/.venv/bin/python -c "import boto3, knowledge_base.bootstrap as b; \
-b.Embedder('/models').embed_question('ready?'); b.PresidioDetector([]).find('+1 212 555 0187'); \
+b.Embedder('/models').embed_question('ready?'); b.PersonalDataDetector([]).find('+1 212 555 0187'); \
 [boto3.client(name, region_name='us-east-1') for name in ('s3', 'sqs')]"
 
 # ---- run: non-root, without pip ----------------------------------------------

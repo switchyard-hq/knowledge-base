@@ -16,8 +16,8 @@ from knowledge_base.config import Config, read_secret, read_service_token
 from knowledge_base.infra.embedding import Embedder
 from knowledge_base.infra.gateway_model import GatewayModel
 from knowledge_base.infra.key_directory import KeyDirectory
+from knowledge_base.infra.personal_data_detector import PersonalDataDetector
 from knowledge_base.infra.postgres_register import PostgresRegister, migrate
-from knowledge_base.infra.presidio_detector import PresidioDetector
 from knowledge_base.infra.qdrant_index import QdrantIndex
 from knowledge_base.infra.rest import create_app
 from knowledge_base.infra.s3_bucket import S3Bucket
@@ -50,7 +50,7 @@ def _storage(config: Config, embedder: Embedder) -> Iterator[tuple[PostgresRegis
 def run_api(config: Config, stop: Event) -> None:
     """Answer questions until stop is set, then finish those in hand."""
     embedder = Embedder(config.embedding.cache_dir)
-    sensitive = Filter(PresidioDetector(config.protection.company_email_domains))
+    sensitive = Filter(PersonalDataDetector(config.protection.company_email_domains))
     team_manager = httpx.Client(
         base_url=config.team_manager.url,
         headers={"Authorization": f"Bearer {read_service_token(config.team_manager.service_token_env)}"},
@@ -93,7 +93,7 @@ def _serve(settings: uvicorn.Config, stop: Event) -> None:
 def run_worker(config: Config, stop: Event) -> None:
     """Process notifications until stop is set, finishing the one in hand."""
     embedder = Embedder(config.embedding.cache_dir)
-    sensitive = Filter(PresidioDetector(config.protection.company_email_domains))
+    sensitive = Filter(PersonalDataDetector(config.protection.company_email_domains))
     session = boto3.Session(region_name=config.aws.region)
     bucket = S3Bucket(session.client("s3", endpoint_url=config.aws.endpoint_url), config.aws.bucket)
     with _storage(config, embedder) as (register, index):
