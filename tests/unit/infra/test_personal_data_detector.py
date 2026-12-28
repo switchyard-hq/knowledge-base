@@ -2,13 +2,13 @@ from time import perf_counter
 
 import pytest
 
-from knowledge_base.infra.presidio_detector import PresidioDetector
+from knowledge_base.infra.personal_data_detector import PersonalDataDetector
 from knowledge_base.protection.filter import Kind
 
 
 @pytest.fixture(scope="module")
-def detector() -> PresidioDetector:
-    return PresidioDetector(company_email_domains=["switchyard.example"])
+def detector() -> PersonalDataDetector:
+    return PersonalDataDetector(company_email_domains=["switchyard.example"])
 
 
 # Shaped like a team key, and built here so that secret scanners do not report it.
@@ -22,6 +22,11 @@ SENSITIVE = [
     ("Pay to GB82 WEST 1234 5698 7654 32.", Kind.BANK_ACCOUNT, "GB82 WEST 1234 5698 7654 32"),
     ("Account number: 00123456789", Kind.BANK_ACCOUNT, "00123456789"),
     ("Card 4111 1111 1111 1111 expires soon.", Kind.CARD, "4111 1111 1111 1111"),
+    ("ref:DE89370400440532013000", Kind.BANK_ACCOUNT, "DE89370400440532013000"),
+    ("xDE89 3704 0044 0532 0130 00 is the account", Kind.BANK_ACCOUNT, "DE89 3704 0044 0532 0130 00"),
+    ("Amex 3782 822463 10005", Kind.CARD, "3782 822463 10005"),
+    ("Card 180007866661769", Kind.CARD, "180007866661769"),
+    ("ITIN 917-52-6010", Kind.NATIONAL_ID, "917-52-6010"),
     ("Her SSN is 536-90-4399.", Kind.NATIONAL_ID, "536-90-4399"),
     ("CNIC 35202-1234567-1", Kind.NATIONAL_ID, "35202-1234567-1"),
     ("Passport no. AB1234567", Kind.PASSPORT, "AB1234567"),
@@ -46,22 +51,25 @@ ORDINARY = [
     "Reset your password every 90 days.",
     "Release 10.4.2 replaces 10.4.1.",
     "Ticket 12345678 is closed.",
+    "Order 4111 1111 1111 1112 has shipped.",
+    "The job ran at 1767052800007.",
+    "Bank code GB82 WEST 1234 5698 7654 33 is an example.",
 ]
 
 
 @pytest.mark.parametrize(("text", "kind", "value"), SENSITIVE)
-def test_personal_data_is_found_in_full(detector: PresidioDetector, text: str, kind: Kind, value: str) -> None:
+def test_personal_data_is_found_in_full(detector: PersonalDataDetector, text: str, kind: Kind, value: str) -> None:
     found = [text[f.start : f.end] for f in detector.find(text) if f.kind is kind]
     assert any(value in part for part in found), detector.find(text)
 
 
 @pytest.mark.parametrize("text", ORDINARY)
-def test_ordinary_text_is_left_alone(detector: PresidioDetector, text: str) -> None:
+def test_ordinary_text_is_left_alone(detector: PersonalDataDetector, text: str) -> None:
     assert detector.find(text) == []
 
 
 @pytest.mark.parametrize("unit", ["1-", "a.", "a@", "a@a."])
-def test_hostile_text_cannot_keep_the_detector_busy(detector: PresidioDetector, unit: str) -> None:
+def test_hostile_text_cannot_keep_the_detector_busy(detector: PersonalDataDetector, unit: str) -> None:
     started = perf_counter()
     detector.find(unit * 2_000)
     assert perf_counter() - started < 10

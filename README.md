@@ -56,7 +56,7 @@ The same check runs on a file before it is saved, on the question, on the passag
 - never connect payroll, HR or finance folders to the bucket: this is the strongest protection;
 - the original file stays in S3, readable by anyone with access to the bucket;
 - checked text is stored in Qdrant, unlike prompts and answers, which Switchyard never stores;
-- a sentence found to get through belongs in `tests/unit/protection/test_pay.py` or `tests/unit/infra/test_presidio_detector.py`, which must catch every one.
+- a sentence found to get through belongs in `tests/unit/protection/test_pay.py` or `tests/unit/infra/test_personal_data_detector.py`, which must catch every one.
 
 ## API
 
