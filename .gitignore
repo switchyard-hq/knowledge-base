@@ -1,0 +1,29 @@
+# Private planning documents
+.claude/
+
+# Local environment and tool caches
+.venv/
+__pycache__/
+*.egg-info/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+
+# Built packages (uv build)
+/dist/
+
+# Test coverage output (make test, make cover)
+/coverage/
+
+# Local secrets; never committed
+.env
+.env.*
+*.env
+*.pem
+
+# Editors and operating systems
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db

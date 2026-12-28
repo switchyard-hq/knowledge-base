@@ -1,2 +1,122 @@
-# knowledge-base
-Answers teams' questions from private company files, with checked sources and sensitive data removed
+# Switchyard knowledge base
+
+**Answers from your company's own files, with checked sources.** The knowledge base is the [Switchyard](https://github.com/switchyard-hq/switchyard) service that makes files dropped in an S3 folder searchable, answers a team's questions from the files that team may read, and keeps pay and personal data out of what it stores, sends to a model or answers.
+
+[![Quality checks](https://github.com/switchyard-hq/knowledge-base/actions/workflows/quality-checks.yml/badge.svg)](https://github.com/switchyard-hq/knowledge-base/actions/workflows/quality-checks.yml)
+[![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=switchyard-hq_knowledge-base&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=switchyard-hq_knowledge-base)
+[![Coverage](https://sonarcloud.io/api/project_badges/measure?project=switchyard-hq_knowledge-base&metric=coverage)](https://sonarcloud.io/summary/new_code?id=switchyard-hq_knowledge-base)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+
+## Where it sits
+
+```text
+S3 bucket ──event──▶ SQS ──▶ worker ──▶ check ──▶ Qdrant (passages), PostgreSQL (file states)
+
+app ──▶ edge ──/v1/knowledge/query──▶ api ──▶ search ──▶ check ──▶ llm-gateway ──▶ model
+                                       └─────── check sources and answer ◀──┘
+```
+
+One image runs as two processes, `api` and `worker`, so processing files never slows questions down. Neither keeps local state: add copies to go faster.
+
+| Contract | Role |
+|---|---|
+| `http/team-manager-internal.v1.yaml` | calls, to know which team a key belongs to |
+| llm-gateway's `POST /v1/chat/completions` | calls, with the asking team's own key, so its budget, rate limit and usage records apply |
+
+The canonical contracts live in the umbrella repo's [`contracts/`](https://github.com/switchyard-hq/switchyard/tree/main/contracts); `resources/contracts/` holds this service's copy, and CI fails if it drifts (`make check-contracts`).
+
+## What it does
+
+| | Behaviour | Proven by |
+|---|---|---|
+| Finds uploaded files | A `.md` or `.txt` file (UTF-8, up to 25 MB) becomes searchable with no other step | `test_an_uploaded_file_answers_with_its_source` |
+| Keeps teams apart | The folder decides who reads a file, the API key decides which team asks | `test_a_team_never_sees_another_teams_file` |
+| Keeps pay and personal data out | Of the search database, the model's prompt, the answer and the logs | `test_a_planted_salary_reaches_nothing` |
+| Refuses payroll files | A table with a pay column, or a file that is mostly sensitive, is not kept at all | `test_a_payroll_file_is_refused_whole` |
+| Checks every source | A citation counts only if its quote stands in a passage the model was shown; with none left there is no answer | `test_an_invented_source_or_a_leaked_salary_is_withheld` |
+| Says when it doesn't know | "I can't find this in the documents"; if the search finds nothing, no model is called | `test_what_is_not_in_the_documents_costs_no_model_call` |
+| Follows edits and deletions | Old text stops being found | `test_an_edit_and_a_deletion_take_the_old_text_out` |
+
+### Folders
+
+| Folder in the bucket | Who can find it |
+|---|---|
+| `knowledge/teams/<team-slug>/...` | that team |
+| `knowledge/shared/...` | every team: whoever may write here can publish to everyone |
+| anywhere else | nobody, the file is refused |
+
+## Sensitive data
+
+Removed: pay of any kind (the whole paragraph), health details (the whole paragraph), bank account and card numbers, national ID and passport numbers, phone numbers, email addresses outside `protection.company_email_domains`, home addresses, dates of birth, and passwords and keys. Names stay.
+
+The same check runs on a file before it is saved, on the question, on the passages chosen, and on the answer. **If the check breaks, nothing passes:** the file is not saved, the question fails.
+
+**No detector is perfect.** Text that hides what it says well enough can get through, and so can text in a language other than English. So:
+
+- never connect payroll, HR or finance folders to the bucket: this is the strongest protection;
+- the original file stays in S3, readable by anyone with access to the bucket;
+- checked text is stored in Qdrant, unlike prompts and answers, which Switchyard never stores;
+- a sentence found to get through belongs in `tests/unit/protection/test_pay.py` or `tests/unit/infra/test_presidio_detector.py`, which must catch every one.
+
+## API
+
+| Route | Auth | Use |
+|---|---|---|
+| `POST /v1/knowledge/query` | team key | answer `{"question": "...", "model": "smart"}`; `model` is optional |
+| `GET /health`, `GET /ready` | none | liveness; readiness (keys loaded, PostgreSQL and Qdrant answer) |
+| `GET /openapi.json`, `GET /docs` | none | the spec, generated from code, and Swagger UI |
+
+```json
+{
+  "answer": "You get 90 days of paid parental leave [1].",
+  "found": true,
+  "citations": [
+    { "id": 1, "document": "leave.md", "section": "Parental leave", "quote": "90 days of paid parental leave" }
+  ]
+}
+```
+
+Errors have OpenAI's shape. The gateway's own errors, such as 429 `budget_exceeded`, are passed on as they are.
+
+## When something is down
+
+| Down | Effect |
+|---|---|
+| Qdrant or PostgreSQL | questions get 503; files wait in SQS |
+| llm-gateway | questions get 503, but for those nothing is found for |
+| team-manager | the last known keys stay valid |
+| S3 or SQS | new files wait; questions still work |
+
+A message that fails comes back after `aws.hold_seconds`. Give the queue a redrive policy, so that a file that always fails ends in a failed-message queue instead of being tried forever.
+
+## Configuration
+
+One file per profile, `resources/config/configuration-<profile>.yaml`, picked by `PROFILE` (default `local`). Secrets come from these variables, or from the files `<NAME>_FILE` points at:
+
+| Variable | Holds |
+|---|---|
+| `DATABASE_URL` | the PostgreSQL address (`database.dsn_env`) |
+| `QDRANT_API_KEY` | Qdrant's key (`qdrant.api_key_env`) |
+| `SWITCHYARD_SERVICE_TOKEN` | the token the services share, 32+ characters (`team_manager.service_token_env`); `api` only |
+
+The worker finds its AWS credentials the standard way; in AWS, give it an IAM role instead of keys. It needs `s3:GetObject` and `s3:ListBucket` on the bucket, and `sqs:ReceiveMessage`, `sqs:DeleteMessage` and `sqs:ChangeMessageVisibility` on the queue.
+
+## Development
+
+Python 3.12, [uv](https://docs.astral.sh/uv/) and Docker (for the e2e tests and the image). `make help` lists every target; the everyday ones:
+
+```sh
+make all       # install, lint, types, unit tests: everything a PR needs without Docker
+make test-e2e  # both processes over PostgreSQL, Qdrant and an S3 and SQS emulator
+make test-all  # both suites side by side
+make cover     # unit and e2e coverage merged; fails under 80%
+make docker    # the image, failing over its size budget
+```
+
+Layout, under `src/knowledge_base`: `documents` (folders, passages, file states), `protection` (what is sensitive), `ingestion` and `answering` (the two use cases, which declare the ports they need), `infra` (the adapters), `bootstrap.py` (the wiring).
+
+To run the whole system, use the umbrella repo's Docker Compose stack.
+
+## License
+
+[Apache 2.0](LICENSE)
