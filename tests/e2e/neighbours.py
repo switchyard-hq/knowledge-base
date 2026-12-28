@@ -44,6 +44,9 @@ class _Handler(BaseHTTPRequestHandler):
         request = json.loads(raw)
         if request["model"] == "over-budget":
             return self._answer(429, BUDGET_ERROR)
+        if request["model"] == "hanging-up":
+            self.connection.close()
+            return None
         reply = _reply(request["model"], json.loads(request["messages"][-1]["content"])["passages"])
         return self._answer(200, {"choices": [{"message": {"role": "assistant", "content": reply}}]})
 

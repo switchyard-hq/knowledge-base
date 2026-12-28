@@ -111,6 +111,22 @@ def test_the_gateways_refusal_is_passed_on(system: System, leave_policy: str) ->
     assert (response.status_code, response.json()) == (429, BUDGET_ERROR)
 
 
+def test_an_outage_is_a_503_and_passes(system: System, leave_policy: str) -> None:
+    assert leave_policy
+    gateway_down = system.ask(ASK_LEAVE, model="hanging-up")
+    container = system.qdrant_container.get_wrapped_container()
+    container.pause()
+    try:
+        search_down, not_ready = system.ask(ASK_LEAVE), system.http.get("/ready")
+    finally:
+        container.unpause()
+    for response in (gateway_down, search_down, not_ready):
+        assert (response.status_code, response.json()["error"]["code"]) == (503, "not_ready")
+        assert response.headers["Retry-After"]
+    assert system.ask(ASK_LEAVE).json()["found"]
+    assert system.http.get("/health").is_success
+
+
 @pytest.mark.parametrize("key", ["", "unknown", EXPIRED_KEY])
 def test_only_a_valid_key_may_ask(system: System, key: str) -> None:
     headers = {"Authorization": f"Bearer {key}"} if key else {}

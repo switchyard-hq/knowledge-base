@@ -42,6 +42,7 @@ class System:
     s3: S3Client
     sqs: SQSClient
     qdrant: QdrantClient
+    qdrant_container: DockerContainer
 
     def put(self, key: str, text: str, *, expect: str = "ready") -> None:
         """Upload a file and wait until the worker is done with this content."""
@@ -80,7 +81,7 @@ class System:
 def _containers() -> list[DockerContainer]:
     # The images the umbrella repo's Compose files run.
     postgres = (
-        DockerContainer("postgres:18-alpine")
+        DockerContainer("postgres:19-alpine")
         .with_env("POSTGRES_PASSWORD", "test")
         .with_exposed_ports(5432)
         .waiting_for(LogMessageWaitStrategy("ready to accept connections", times=2))
@@ -159,7 +160,7 @@ def system() -> Iterator[System]:
                 set_up_logs(config.log.level)
             client = QdrantClient(url=config.qdrant.url, api_key=QDRANT_KEY)
             http = httpx.Client(base_url=f"http://127.0.0.1:{config.server.port}", timeout=PATIENCE_SECONDS)
-            yield from _run(System(config, http, neighbours, logs, dsn, s3, sqs, client))
+            yield from _run(System(config, http, neighbours, logs, dsn, s3, sqs, client, qdrant))
     finally:
         for container in containers:
             container.stop()
