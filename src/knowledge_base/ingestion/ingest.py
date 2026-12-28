@@ -8,7 +8,6 @@ therefore harmless, and a run that stopped halfway is finished by the next.
 from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import Protocol
 from uuid import UUID, uuid4
 
@@ -18,7 +17,6 @@ from knowledge_base.documents.text import Passage, TokenCounter, pack, read_bloc
 from knowledge_base.protection.filter import Filter, RefusedFileError, normalise
 
 LARGEST_FILE_BYTES = 25 * 1024 * 1024
-READABLE_SUFFIXES = frozenset({".md", ".txt"})
 
 # States in which an unchanged file needs no more work.
 _SETTLED = frozenset({Status.READY, Status.REFUSED})
@@ -88,17 +86,36 @@ class Index(Protocol):
         ...
 
 
-class _UnreadableFileError(Exception):
-    """The file cannot be used; the message is the reason an admin reads."""
+class TextReader(Protocol):
+    """Gets the text out of a file."""
+
+    def can_read(self, name: str) -> bool:
+        """Report whether files named like this can be read."""
+        ...
+
+    def read(self, name: str, content: bytes) -> str:
+        """Return the file's text as Markdown, or raise UnreadableFileError."""
+        ...
+
+
+class UnreadableFileError(Exception):
+    """The file cannot be used; the message is the reason an admin reads, and holds none of the file's text."""
 
 
 class Ingest:
     """The worker's use case."""
 
-    def __init__(
-        self, bucket: Bucket, register: Register, index: Index, sensitive: Filter, count_tokens: TokenCounter
+    def __init__(  # noqa: PLR0913, PLR0917 - its ports
+        self,
+        bucket: Bucket,
+        reader: TextReader,
+        register: Register,
+        index: Index,
+        sensitive: Filter,
+        count_tokens: TokenCounter,
     ) -> None:
         self._bucket = bucket
+        self._reader = reader
         self._register = register
         self._index = index
         self._filter = sensitive
@@ -137,7 +154,7 @@ class Ingest:
             return self._refuse(document, "not in a team's folder or the shared folder")
         except RefusedFileError as refused:
             return self._refuse(document, f"holds sensitive data: {', '.join(refused.kinds)}")
-        except _UnreadableFileError as unreadable:
+        except UnreadableFileError as unreadable:
             return self._refuse(document, str(unreadable))
         version = uuid4()
         self._index.add(document.id, version, location, passages)
@@ -151,21 +168,17 @@ class Ingest:
         return Status.REFUSED
 
     def _read_passages(self, location: Location, file: FileInfo) -> list[Passage]:
-        if PurePosixPath(location.name).suffix.lower() not in READABLE_SUFFIXES:
+        if not self._reader.can_read(location.name):
             message = "not a kind of file that can be read"
-            raise _UnreadableFileError(message)
+            raise UnreadableFileError(message)
         if file.size > LARGEST_FILE_BYTES:
             message = "larger than 25 MB"
-            raise _UnreadableFileError(message)
-        try:
-            text = self._bucket.read(location.key, file.etag).decode("utf-8-sig")
-        except UnicodeDecodeError as err:
-            message = "not UTF-8 text"
-            raise _UnreadableFileError(message) from err
+            raise UnreadableFileError(message)
+        text = self._reader.read(location.name, self._bucket.read(location.key, file.etag))
         cleaned = self._filter.clean_blocks(read_blocks(normalise(text)))
         # Paragraphs harmless alone can tell something together, so passages are checked as well.
         passages = [p for p in pack(cleaned.blocks, self._count_tokens) if not self._filter.is_sensitive(p.text)]
         if not passages:
             message = "no text left to search"
-            raise _UnreadableFileError(message)
+            raise UnreadableFileError(message)
         return passages

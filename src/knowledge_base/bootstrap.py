@@ -14,6 +14,7 @@ from qdrant_client import QdrantClient
 from knowledge_base.answering.answer import AnswerQuestion
 from knowledge_base.config import Config, read_secret, read_service_token
 from knowledge_base.infra.embedding import Embedder
+from knowledge_base.infra.file_text import FileText
 from knowledge_base.infra.gateway_model import GatewayModel
 from knowledge_base.infra.key_directory import KeyDirectory
 from knowledge_base.infra.personal_data_detector import PersonalDataDetector
@@ -97,7 +98,7 @@ def run_worker(config: Config, stop: Event) -> None:
     session = boto3.Session(region_name=config.aws.region)
     bucket = S3Bucket(session.client("s3", endpoint_url=config.aws.endpoint_url), config.aws.bucket)
     with _storage(config, embedder) as (register, index):
-        ingest = Ingest(bucket, register, index, sensitive, embedder.count_tokens)
+        ingest = Ingest(bucket, FileText(), register, index, sensitive, embedder.count_tokens)
         queue = session.client("sqs", endpoint_url=config.aws.endpoint_url)
         _LOG.info("worker started")
         SqsWorker(queue, config.aws.queue_url, config.aws.hold_seconds, ingest.reconcile).run(stop)
