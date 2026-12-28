@@ -1,0 +1,62 @@
+[project]
+name = "knowledge-base"
+version = "0.1.0"
+description = "Answers teams' questions from private company files, with checked sources and sensitive data removed"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[dependency-groups]
+dev = ["coverage>=7.6", "mypy>=1.13", "pytest>=8.3", "ruff>=0.8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/knowledge_base"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+  "CPY001", # the LICENSE file covers the repo
+  "COM812", # clashes with the formatter
+  "D203",   # clashes with D211
+  "D213",   # clashes with D212
+  "D107",   # the class docstring covers its constructor
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+  "D",       # a test's name says what it checks
+  "INP001",  # tests are not a package
+  "PLR2004", # expected values are clearer inline
+  "S101",    # pytest asserts
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-statements = 40
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers"
+
+[tool.coverage.run]
+source = ["knowledge_base"]
+branch = true
+relative_files = true
+
+[tool.coverage.report]
+fail_under = 80

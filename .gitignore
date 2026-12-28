@@ -1,0 +1,16 @@
+# Private planning documents
+.claude/
+
+# Local environment and tool caches
+.venv/
+__pycache__/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+
+# Test coverage output (make test, make cover)
+/coverage/
+
+# Local secrets; never committed
+.env
+*.env
