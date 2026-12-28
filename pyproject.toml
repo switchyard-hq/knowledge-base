@@ -5,7 +5,10 @@ description = "Answers teams' questions from private company files, with checked
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "en-core-web-sm",
+    "presidio-analyzer>=2.2.366",
+]
 
 [dependency-groups]
 dev = ["coverage>=7.6", "mypy>=1.13", "pytest>=8.3", "ruff>=0.8"]
@@ -60,3 +63,6 @@ relative_files = true
 
 [tool.coverage.report]
 fail_under = 80
+
+[tool.uv.sources]
+en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }
