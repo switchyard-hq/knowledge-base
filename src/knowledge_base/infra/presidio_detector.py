@@ -10,7 +10,6 @@ from presidio_analyzer import AnalyzerEngine, EntityRecognizer, Pattern, Pattern
 from presidio_analyzer.nlp_engine import NlpEngineProvider
 from presidio_analyzer.predefined_recognizers import (
     CreditCardRecognizer,
-    EmailRecognizer,
     IbanRecognizer,
     PhoneRecognizer,
     UsSsnRecognizer,
@@ -27,7 +26,6 @@ _PHONE_REGIONS = ("US", "GB", "PK", "IN", "AE", "DE")
 
 _KINDS = {
     "CREDIT_CARD": Kind.CARD,
-    "EMAIL_ADDRESS": Kind.EMAIL,
     "IBAN_CODE": Kind.BANK_ACCOUNT,
     "PHONE_NUMBER": Kind.PHONE,
     "US_SSN": Kind.NATIONAL_ID,
@@ -43,7 +41,9 @@ _UNWELL = r"(?:sick leave|medical leave|absent|off work|suffers?|suffering|treat
 _ILLNESS = r"(?:depression|anxiety|cancer|surgery|asthma|diabetes|pregnancy|stress|burnout|an? operation|treatment)"
 
 # What Presidio does not look for, or finds only for one country.
+# Presidio's own email rule downloads a list of domains when first used.
 _OWN_RULES = {
+    Kind.EMAIL: [r"\b[\w.%+-]+@(?:[a-z0-9-]+\.)+[a-z]{2,}\b"],
     Kind.BANK_ACCOUNT: [r"\b(?:account|acct|a/c)\s?(?:number|no|#)?\.?\s?[:#]?\s?\d[\d -]{6,20}\d\b"],
     Kind.NATIONAL_ID: [
         r"\b\d{5}-\d{7}-\d\b",
@@ -81,7 +81,6 @@ class PresidioDetector:
         ).create_engine()
         recognizers: list[EntityRecognizer] = [
             CreditCardRecognizer(),
-            EmailRecognizer(),
             IbanRecognizer(),
             PhoneRecognizer(supported_regions=_PHONE_REGIONS),
             UsSsnRecognizer(),
