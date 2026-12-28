@@ -72,10 +72,13 @@ def mentions_amount(text: str) -> bool:
 def has_pay_column(text: str) -> bool:
     """Report whether text is a table with a column of pay, also when a title or other rows stand above its header."""
     lines = text.strip().splitlines()
-    return any(
-        _names_pay_column(line) and (number == 0 or ("|" in line and any(map(mentions_amount, lines[number + 1 :]))))
-        for number, line in enumerate(lines)
-    )
+    if not lines:
+        return False
+    if _names_pay_column(lines[0]):
+        return True
+    # A row of names counts as a header only if a figure stands somewhere below it.
+    last_amount = next((n for n in range(len(lines) - 1, 0, -1) if mentions_amount(lines[n])), 0)
+    return any("|" in line and _names_pay_column(line) for line in lines[1:last_amount])
 
 
 def _names_pay_column(header: str) -> bool:
