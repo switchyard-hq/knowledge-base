@@ -14,7 +14,7 @@ IMAGE_MAX_MB ?= 900
 CONTRACTS_URL ?= https://raw.githubusercontent.com/switchyard-hq/switchyard/main/contracts
 CONTRACTS      = http/team-manager-internal.v1.yaml
 
-.PHONY: help all install fmt lint check-contracts docker test test-e2e cover clean
+.PHONY: help all install fmt lint check-contracts docker test test-e2e test-all cover clean
 
 # ---- Everyday ---------------------------------------------------------------
 
@@ -62,6 +62,9 @@ test: ## Unit tests; coverage data in coverage/unit.
 test-e2e: ## End-to-end spec (needs Docker): the real service over PostgreSQL, Qdrant and an S3 and SQS emulator; coverage data in coverage/e2e.
 	@mkdir -p coverage
 	$(UV) run coverage run --data-file=coverage/e2e -m pytest tests/e2e
+
+test-all: ## Both suites side by side.
+	$(MAKE) -j2 test test-e2e
 
 cover: ## Merge the coverage data; fail under 80 percent.
 	$(UV) run coverage combine --keep --data-file=coverage/all $(wildcard coverage/unit coverage/e2e)

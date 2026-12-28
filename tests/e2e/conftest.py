@@ -47,11 +47,11 @@ class System:
     def put(self, key: str, text: str, *, expect: str = "ready") -> None:
         """Upload a file and wait until the worker is done with this content."""
         etag = self.s3.put_object(Bucket=self.config.aws.bucket, Key=key, Body=text.encode())["ETag"]
-        self.wait_until(lambda: self.record(key)[:2] == (expect, etag), f"{key} {expect}")
+        self.eventually(lambda: self.record(key)[:2] == (expect, etag), f"{key} {expect}")
 
     def remove(self, key: str) -> None:
         self.s3.delete_object(Bucket=self.config.aws.bucket, Key=key)
-        self.wait_until(lambda: self.record(key)[0] == "deleted", f"{key} deleted")
+        self.eventually(lambda: self.record(key)[0] == "deleted", f"{key} deleted")
 
     def record(self, key: str) -> tuple[str, str, str | None]:
         """Return the file's status, etag and reason."""
@@ -71,11 +71,12 @@ class System:
         return json.dumps([point.payload for point in points])
 
     @staticmethod
-    def wait_until(condition: Callable[[], bool], what: str) -> None:
+    def eventually(condition: Callable[[], bool], what: str) -> None:
+        """Check condition again and again until it holds; tests wait with this, never for a fixed time."""
         deadline = time.monotonic() + PATIENCE_SECONDS
         while not condition():
             assert time.monotonic() < deadline, f"not within {PATIENCE_SECONDS} s: {what}"
-            time.sleep(0.05)
+            time.sleep(0.05)  # between two looks
 
 
 def _containers() -> list[DockerContainer]:
@@ -180,7 +181,7 @@ def _run(system: System) -> Iterator[System]:
             return False
 
     try:
-        system.wait_until(ready, "ready")
+        system.eventually(ready, "ready")
         yield system
     finally:
         stop.set()

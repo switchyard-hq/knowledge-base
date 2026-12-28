@@ -16,6 +16,7 @@ qdrant:
   url: http://qdrant:6333
   api_key_env: QDRANT_API_KEY
   collection: passages
+  timeout_seconds: 5
   # Passages less similar to the question than this are not used (0 to 1).
   minimum_score: 0.55
 aws:

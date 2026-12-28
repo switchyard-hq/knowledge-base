@@ -13,6 +13,7 @@ qdrant:
   url: ""
   api_key_env: QDRANT_API_KEY
   collection: passages
+  timeout_seconds: 1
   minimum_score: 0.55
 aws:
   region: us-east-1

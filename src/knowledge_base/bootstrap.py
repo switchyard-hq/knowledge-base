@@ -33,7 +33,11 @@ def _storage(config: Config, embedder: Embedder) -> Iterator[tuple[PostgresRegis
     """Open the register and the index, ready to use."""
     dsn = read_secret(config.database.dsn_env)
     migrate(dsn)
-    qdrant = QdrantClient(url=config.qdrant.url, api_key=read_secret(config.qdrant.api_key_env))
+    qdrant = QdrantClient(
+        url=config.qdrant.url,
+        api_key=read_secret(config.qdrant.api_key_env),
+        timeout=config.qdrant.timeout_seconds,
+    )
     index = QdrantIndex(qdrant, config.qdrant.collection, embedder, config.qdrant.minimum_score)
     index.prepare()
     with ConnectionPool(dsn, min_size=1, max_size=config.database.max_connections, open=True) as pool:

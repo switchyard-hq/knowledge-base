@@ -42,6 +42,7 @@ class Qdrant(_Settings):
     url: str
     api_key_env: str
     collection: str
+    timeout_seconds: Annotated[int, Field(gt=0)]
     minimum_score: Annotated[float, Field(ge=0, le=1)]
 
 

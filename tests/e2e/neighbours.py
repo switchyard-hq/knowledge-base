@@ -27,6 +27,10 @@ class Neighbours(ThreadingHTTPServer):
     def url(self) -> str:
         return f"http://127.0.0.1:{self.server_port}"
 
+    def prompts_with(self, text: str) -> list[str]:
+        """Return the prompts holding text, so that tests need not clear what others sent."""
+        return [prompt for _, prompt in list(self.prompts) if text in prompt]
+
 
 class _Handler(BaseHTTPRequestHandler):
     server: Neighbours

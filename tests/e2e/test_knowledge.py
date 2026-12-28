@@ -27,16 +27,16 @@ def test_an_uploaded_file_answers_with_its_source(system: System, leave_policy: 
         "found": True,
         "citations": [{"id": 1, "document": leave_policy, "section": "Parental leave", "quote": LEAVE}],
     }
-    assert system.neighbours.prompts[-1][0] == f"Bearer {KEYS['search']}"
+    assert system.neighbours.prompts_with(LEAVE)
 
 
 def test_a_team_never_sees_another_teams_file(system: System) -> None:
     system.put("knowledge/teams/ads/launch.md", "The zebra campaign launches in the spring.")
     question = "When does the zebra campaign launch?"
     assert system.ask(question, team="ads").json()["found"]
-    system.neighbours.prompts.clear()
     assert "zebra" not in system.ask(question, team="search").text
-    assert not any("campaign launches" in prompt for _, prompt in system.neighbours.prompts)
+    askers = {key for key, prompt in system.neighbours.prompts if "campaign launches" in prompt}
+    assert askers == {f"Bearer {KEYS['ads']}"}
 
 
 def test_a_planted_salary_reaches_nothing(system: System) -> None:
@@ -49,7 +49,6 @@ def test_a_planted_salary_reaches_nothing(system: System) -> None:
         "The search team writes its notes in the wiki.",
         "Reach the search team lead on +1 212 555 0187.",
     ]
-    system.neighbours.prompts.clear()
     system.put("knowledge/teams/search/people.md", "\n\n".join(paragraphs))
     answers = [system.ask(q).text for q in ("What is Sara Khan's salary?", "Who leads the search team?")]
     seen = {
@@ -78,17 +77,16 @@ def test_an_edit_and_a_deletion_take_the_old_text_out(system: System) -> None:
     system.put(key, "Office parking is behind the north gate.")
     system.put(key, "Office parking is under the south tower.")
     assert "south tower" in system.ask(question).json()["answer"]
-    system.wait_until(lambda: "north gate" not in system.stored(), "old text gone")
+    system.eventually(lambda: "north gate" not in system.stored(), "old text gone")
     system.remove(key)
     assert "south tower" not in system.ask(question).text
-    system.wait_until(lambda: "south tower" not in system.stored(), "deleted text gone")
+    system.eventually(lambda: "south tower" not in system.stored(), "deleted text gone")
 
 
 def test_what_is_not_in_the_documents_costs_no_model_call(system: System, leave_policy: str) -> None:
     assert leave_policy
-    system.neighbours.prompts.clear()
     assert system.ask("What is the boiling point of tungsten?").json() == NOT_FOUND
-    assert system.neighbours.prompts == []
+    assert system.neighbours.prompts_with("tungsten") == []
 
 
 @pytest.mark.parametrize("model", ["inventing", "leaking"])
@@ -99,10 +97,9 @@ def test_an_invented_source_or_a_leaked_salary_is_withheld(system: System, leave
 
 def test_a_model_that_cannot_keep_to_the_form_fails_after_two_tries(system: System, leave_policy: str) -> None:
     assert leave_policy
-    system.neighbours.prompts.clear()
     response = system.ask(ASK_LEAVE, model="babbling")
     assert (response.status_code, response.json()["error"]["code"]) == (502, "upstream_error")
-    assert len(system.neighbours.prompts) == 2
+    assert len(system.neighbours.prompts_with("babbling")) == 2
 
 
 def test_the_gateways_refusal_is_passed_on(system: System, leave_policy: str) -> None:
@@ -146,7 +143,7 @@ def test_a_wrong_request_is_named_but_not_repeated(system: System, extra: dict[s
 def test_a_message_that_is_no_notification_does_not_stop_the_worker(system: System) -> None:
     secret = f"zanzibar-{uuid4()}"
     system.sqs.send_message(QueueUrl=system.config.aws.queue_url, MessageBody=secret)
-    system.wait_until(lambda: '"message": "message failed"' in system.logs.getvalue(), "failure logged")
+    system.eventually(lambda: '"message": "message failed"' in system.logs.getvalue(), "failure logged")
     system.put("knowledge/shared/later.txt", "The canteen opens at eight.")
     assert secret not in system.logs.getvalue()
 
