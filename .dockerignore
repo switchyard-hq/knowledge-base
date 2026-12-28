@@ -1,0 +1,11 @@
+# The build needs only the sources, the lock file and resources/config.
+# Everything else stays out: a smaller context builds faster, and private
+# files never reach the image.
+*
+!LICENSE
+!README.md
+!pyproject.toml
+!uv.lock
+!src/
+!resources/config/
+**/__pycache__/

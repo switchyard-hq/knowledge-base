@@ -4,7 +4,17 @@
 SHELL := sh
 UV    ?= uv
 
-.PHONY: help all install fmt lint test cover clean
+# ---- Settings: override on the command line --------------------------------
+
+# The image's name, and the most it may weigh, in MB: the search and
+# detection models and their libraries are most of it.
+IMAGE        ?= knowledge-base
+IMAGE_MAX_MB ?= 1100
+# The canonical contracts this service's copies must match.
+CONTRACTS_URL ?= https://raw.githubusercontent.com/switchyard-hq/switchyard/main/contracts
+CONTRACTS      = http/team-manager-internal.v1.yaml
+
+.PHONY: help all install fmt lint check-contracts docker test test-e2e cover clean
 
 # ---- Everyday ---------------------------------------------------------------
 
@@ -27,11 +37,31 @@ lint: ## Run every linter, the formatter's check and the type checker, tests inc
 	$(UV) run ruff check .
 	$(UV) run mypy
 
+check-contracts: ## Check resources/contracts matches the canonical contracts in the switchyard repo.
+	@for contract in $(CONTRACTS); do \
+		canonical=$$(curl -fsS --retry 3 --retry-all-errors "$(CONTRACTS_URL)/$$contract") \
+			|| { echo "could not download switchyard's contracts/$$contract"; exit 1; }; \
+		printf '%s\n' "$$canonical" | diff -u - "resources/contracts/$$contract" \
+			|| { echo "resources/contracts/$$contract differs from switchyard's contracts/$$contract"; exit 1; }; \
+	done; echo "contracts match"
+
+# ---- Build ------------------------------------------------------------------
+
+docker: ## Build the image; fail if it is over IMAGE_MAX_MB.
+	docker build -t $(IMAGE) .
+	@size=$$(docker image inspect $(IMAGE) --format '{{.Size}}'); \
+	echo "image $(IMAGE): $$((size / 1000000)) MB (budget $(IMAGE_MAX_MB) MB)"; \
+	test $$size -le $$(($(IMAGE_MAX_MB) * 1000000))
+
 # ---- Tests ------------------------------------------------------------------
 
 test: ## Unit tests; coverage data in coverage/unit.
 	@mkdir -p coverage
 	$(UV) run coverage run --data-file=coverage/unit -m pytest tests/unit
+
+test-e2e: ## End-to-end spec (needs Docker): the real service over PostgreSQL, Qdrant and an S3 and SQS emulator; coverage data in coverage/e2e.
+	@mkdir -p coverage
+	$(UV) run coverage run --data-file=coverage/e2e -m pytest tests/e2e
 
 cover: ## Merge the coverage data; fail under 80 percent.
 	$(UV) run coverage combine --keep --data-file=coverage/all $(wildcard coverage/unit coverage/e2e)
