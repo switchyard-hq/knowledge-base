@@ -1,0 +1,69 @@
+"""Knows which team an API key belongs to, from team-manager's key snapshot."""
+
+import logging
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from hashlib import sha256
+from threading import Event
+
+import httpx
+from pydantic import BaseModel
+
+_LOG = logging.getLogger(__name__)
+
+
+class _Team(BaseModel):
+    slug: str
+
+
+class _Credential(BaseModel):
+    key_hash: str
+    expires_at: datetime | None
+    team: _Team
+
+
+class _Snapshot(BaseModel):
+    credentials: list[_Credential]
+
+
+@dataclass(frozen=True, slots=True)
+class _Holder:
+    team: str
+    expires_at: datetime | None
+
+
+class KeyDirectory:
+    """Holds the last good snapshot, so an outage of team-manager stops nobody."""
+
+    def __init__(self, client: httpx.Client, refresh_seconds: float) -> None:
+        self._client = client
+        self._refresh_seconds = refresh_seconds
+        self._holders: dict[str, _Holder] | None = None
+
+    @property
+    def loaded(self) -> bool:
+        """Whether a snapshot has ever been read."""
+        return self._holders is not None
+
+    def team_of(self, key: str) -> str | None:
+        """Return the slug of the key's team, None for an unknown or expired key."""
+        holder = (self._holders or {}).get(sha256(key.encode()).hexdigest())
+        if holder is None or (holder.expires_at and holder.expires_at <= datetime.now(UTC)):
+            return None
+        return holder.team
+
+    def run(self, stop: Event) -> None:
+        """Refresh the snapshot until stop is set."""
+        while True:
+            try:
+                self.refresh()
+            except (httpx.HTTPError, ValueError):
+                _LOG.exception("key snapshot not refreshed")
+            if stop.wait(self._refresh_seconds):
+                return
+
+    def refresh(self) -> None:
+        """Replace the snapshot with the current one."""
+        response = self._client.get("/internal/v1/key-snapshot").raise_for_status()
+        snapshot = _Snapshot.model_validate_json(response.content)
+        self._holders = {c.key_hash: _Holder(c.team.slug, c.expires_at) for c in snapshot.credentials}

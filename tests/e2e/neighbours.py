@@ -1,0 +1,97 @@
+"""team-manager and llm-gateway as the knowledge base meets them, over HTTP."""
+
+import json
+from collections.abc import Iterator
+from contextlib import contextmanager
+from hashlib import sha256
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+from typing import Any
+
+SERVICE_TOKEN = "service-token-for-tests-" + "0" * 16
+KEYS = {"search": "key-of-search", "ads": "key-of-ads"}
+EXPIRED_KEY = "key-that-expired"
+BUDGET_ERROR = {"error": {"message": "budget spent", "type": "invalid_request_error", "code": "budget_exceeded"}}
+
+
+class Neighbours(ThreadingHTTPServer):
+    """Both services on one port; prompts holds everything a model was sent."""
+
+    daemon_threads = True
+
+    def __init__(self) -> None:
+        super().__init__(("127.0.0.1", 0), _Handler)
+        self.prompts: list[tuple[str, str]] = []
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.server_port}"
+
+
+class _Handler(BaseHTTPRequestHandler):
+    server: Neighbours
+
+    def do_GET(self) -> None:
+        if self.path != "/internal/v1/key-snapshot" or self.headers["Authorization"] != f"Bearer {SERVICE_TOKEN}":
+            return self._answer(401, {})
+        credentials = [_credential(key, team, None) for team, key in KEYS.items()]
+        credentials.append(_credential(EXPIRED_KEY, "search", "2020-01-01T00:00:00Z"))
+        return self._answer(200, {"generated_at": "2026-12-29T00:00:00Z", "credentials": credentials})
+
+    def do_POST(self) -> None:
+        raw = self.rfile.read(int(self.headers["Content-Length"])).decode()
+        self.server.prompts.append((self.headers["Authorization"], raw))
+        request = json.loads(raw)
+        if request["model"] == "over-budget":
+            return self._answer(429, BUDGET_ERROR)
+        reply = _reply(request["model"], json.loads(request["messages"][-1]["content"])["passages"])
+        return self._answer(200, {"choices": [{"message": {"role": "assistant", "content": reply}}]})
+
+    def _answer(self, status: int, body: dict[str, Any]) -> None:
+        content = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
+    def log_message(self, format: str, *args: object) -> None:  # noqa: A002 - the base class's name
+        """Stay quiet."""
+
+
+def _credential(key: str, team: str, expires_at: str | None) -> dict[str, Any]:
+    limits = {"rate_limit_rps": 0, "rate_limit_burst": 0, "budget_micros": 0}
+    return {
+        "key_id": "0194a0b2-6c1e-7d3f-9a4b-1c2d3e4f5a6b",
+        "key_hash": sha256(key.encode()).hexdigest(),
+        "expires_at": expires_at,
+        "team": {"id": "0194a0b2-5b0d-7c2e-8f3a-0b1c2d3e4f5a", "slug": team, **limits},
+    }
+
+
+def _reply(model: str, passages: list[dict[str, Any]]) -> str:
+    """Answer with the first passage, or misbehave as the model's name says."""
+    first = passages[0]["text"]
+    match model:
+        case "babbling":
+            return "Sure! Here is what I found."
+        case "inventing":
+            answer, quote = "You get a year off [1].", "a full year of paid leave"
+        case "leaking":
+            answer, quote = "Sara Khan earns $200,000 a year [1].", first
+        case _:
+            answer, quote = f"{first} [1]", first
+    return json.dumps({"found": True, "answer": answer, "citations": [{"id": 1, "quote": quote}]})
+
+
+@contextmanager
+def run_neighbours() -> Iterator[Neighbours]:
+    """Serve until the block ends."""
+    server = Neighbours()
+    thread = Thread(target=server.serve_forever)
+    thread.start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()

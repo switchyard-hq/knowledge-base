@@ -1,0 +1,46 @@
+# The knowledge base in the local stack (the umbrella repo's Compose files).
+# Secrets come from the variables named *_env, or the files <NAME>_FILE names,
+# never from this file.
+log:
+  level: info
+server:
+  port: 8080
+  # How long questions in hand may take to finish when the process stops.
+  drain_seconds: 10
+database:
+  # PostgreSQL: each file's state and live version.
+  dsn_env: DATABASE_URL
+  max_connections: 10
+qdrant:
+  # The searchable passages.
+  url: http://qdrant:6333
+  api_key_env: QDRANT_API_KEY
+  collection: passages
+  # Passages less similar to the question than this are not used (0 to 1).
+  minimum_score: 0.55
+aws:
+  region: us-east-1
+  # The S3 and SQS emulator. null: the real AWS.
+  endpoint_url: http://aws-emulator:5000
+  bucket: switchyard-knowledge
+  queue_url: http://aws-emulator:5000/123456789012/knowledge-files
+  # How long a message stays hidden from other workers; extended while in work.
+  hold_seconds: 60
+team_manager:
+  # Which key belongs to which team.
+  url: http://team-manager:8080
+  service_token_env: SWITCHYARD_SERVICE_TOKEN
+  # A revoked key works for at most this long.
+  refresh_seconds: 10
+  timeout_seconds: 5
+llm_gateway:
+  url: http://llm-gateway:8080
+  # The alias used when a question names no model.
+  default_model: fast
+  timeout_seconds: 60
+protection:
+  # Addresses at these domains and their subdomains are not personal data.
+  company_email_domains: [switchyard.example]
+embedding:
+  # Where the image keeps the search model. null: download it.
+  cache_dir: /models

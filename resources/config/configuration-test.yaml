@@ -1,0 +1,35 @@
+# The knowledge base under the e2e tests (tests/e2e/conftest.py), which start
+# PostgreSQL, Qdrant and the S3 and SQS emulator in containers, put their
+# addresses in here and supply the secrets.
+log:
+  level: info
+server:
+  port: 18090
+  drain_seconds: 5
+database:
+  dsn_env: DATABASE_URL
+  max_connections: 5
+qdrant:
+  url: ""
+  api_key_env: QDRANT_API_KEY
+  collection: passages
+  minimum_score: 0.55
+aws:
+  region: us-east-1
+  endpoint_url: ""
+  bucket: switchyard-knowledge
+  queue_url: ""
+  hold_seconds: 10
+team_manager:
+  url: ""
+  service_token_env: SWITCHYARD_SERVICE_TOKEN
+  refresh_seconds: 1
+  timeout_seconds: 5
+llm_gateway:
+  url: ""
+  default_model: fast
+  timeout_seconds: 10
+protection:
+  company_email_domains: [switchyard.example]
+embedding:
+  cache_dir: null
