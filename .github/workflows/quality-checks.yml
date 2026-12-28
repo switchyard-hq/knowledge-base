@@ -65,6 +65,8 @@ jobs:
         run: make install
       - name: Check formatting, lint and types
         run: make lint
+      - name: Check the contract copies match the umbrella repo's
+        run: make check-contracts
 
   unit-tests:
     needs: detect-changes
