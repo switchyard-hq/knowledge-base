@@ -24,6 +24,20 @@ RUN PYTHONPATH=/tmp/model .venv/bin/python -c "from embedding import Embedder; E
 COPY README.md LICENSE ./
 COPY src/ src/
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-editable
+# Leave out what is never loaded: phone area names, the descriptions of every
+# AWS service but S3 and SQS, the model downloader's accelerator, setuptools,
+# the model runtime's C library (Python has its own build of it), and the
+# libraries' tests and C sources. Then prove that everything still loads.
+RUN cd .venv/lib/python3.12/site-packages \
+    && rm -rf phonenumbers/geodata hf_xet hf_xet-* setuptools setuptools-* \
+        onnxruntime/capi/libonnxruntime.so* \
+    && find botocore/data -mindepth 1 -maxdepth 1 -type d ! -name s3 ! -name sqs -exec rm -rf {} + \
+    && find . -type d -name tests -prune -exec rm -rf {} + \
+    && find . -type f \( -name '*.pyx' -o -name '*.pxd' -o -name '*.c' -o -name '*.cpp' -o -name '*.h' -o -name '*.hpp' -o -name '*.pyi' \) -delete \
+    && chmod -R a+rX /models \
+    && HF_HUB_OFFLINE=1 /app/.venv/bin/python -c "import boto3, knowledge_base.bootstrap as b; \
+b.Embedder('/models').embed_question('ready?'); b.PresidioDetector([]).find('+1 212 555 0187'); \
+[boto3.client(name, region_name='us-east-1') for name in ('s3', 'sqs')]"
 
 # ---- run: non-root, without pip ----------------------------------------------
 FROM python:${PYTHON_VERSION}-slim AS run

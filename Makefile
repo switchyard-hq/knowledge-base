@@ -9,7 +9,7 @@ UV    ?= uv
 # The image's name, and the most it may weigh, in MB: the search and
 # detection models and their libraries are most of it.
 IMAGE        ?= knowledge-base
-IMAGE_MAX_MB ?= 1100
+IMAGE_MAX_MB ?= 900
 # The canonical contracts this service's copies must match.
 CONTRACTS_URL ?= https://raw.githubusercontent.com/switchyard-hq/switchyard/main/contracts
 CONTRACTS      = http/team-manager-internal.v1.yaml
