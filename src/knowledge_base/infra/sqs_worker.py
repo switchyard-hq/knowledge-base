@@ -1,14 +1,21 @@
 """Takes S3 notifications from SQS and has each file they name looked at again."""
 
+from __future__ import annotations
+
 import json
 import logging
-from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from threading import Event, Thread
+from typing import TYPE_CHECKING
 from urllib.parse import unquote_plus
 
 from botocore.exceptions import BotoCoreError, ClientError
-from mypy_boto3_sqs import SQSClient
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+
+    # Only installed for development.
+    from mypy_boto3_sqs import SQSClient
 
 _LOG = logging.getLogger(__name__)
 # Also the longest a worker takes to notice that it should stop.

@@ -1,9 +1,16 @@
 """Reads files from S3."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from botocore.exceptions import ClientError
-from mypy_boto3_s3 import S3Client
 
 from knowledge_base.ingestion.ingest import FileInfo
+
+if TYPE_CHECKING:
+    # Only installed for development.
+    from mypy_boto3_s3 import S3Client
 
 
 class S3Bucket:
