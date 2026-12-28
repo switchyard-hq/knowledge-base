@@ -202,4 +202,7 @@ jobs:
       - name: Check dependencies for known vulnerabilities
         run: |
           uv export --locked --no-dev --no-emit-project --quiet -o requirements.txt
-          uvx "pip-audit@${PIP_AUDIT_VERSION}" --requirement requirements.txt --disable-pip
+          # CVE-2026-137940: Pillow's ImageMath, no fix released. fastembed needs Pillow to load,
+          # but this service never opens an image. Remove once a fixed Pillow is in uv.lock.
+          uvx --no-build "pip-audit@${PIP_AUDIT_VERSION}" --requirement requirements.txt --disable-pip \
+            --ignore-vuln CVE-2026-137940

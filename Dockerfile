@@ -17,13 +17,13 @@ ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
 # Dependencies first: this layer is reused until the lock file changes.
 COPY pyproject.toml uv.lock ./
-RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-install-project
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-install-project --no-build
 # The model next: reused until the module that names it changes.
 COPY src/knowledge_base/infra/embedding.py /tmp/model/embedding.py
 RUN PYTHONPATH=/tmp/model .venv/bin/python -c "from embedding import Embedder; Embedder('/models')"
-COPY README.md LICENSE ./
 COPY src/ src/
-RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-editable
+ENV PYTHONPATH=/app/src
+RUN .venv/bin/python -m compileall -q src
 # Leave out what is never loaded: phone area names, the descriptions of every
 # AWS service but S3 and SQS, the model downloader's accelerator, setuptools,
 # the model runtime's C library (Python has its own build of it), and the
@@ -46,9 +46,10 @@ RUN pip uninstall --yes --root-user-action=ignore pip \
 WORKDIR /app
 COPY --from=build /models /models
 COPY --from=build /app/.venv .venv
+COPY --from=build /app/src src
 # PROFILE (default local) picks resources/config/configuration-<profile>.yaml.
 COPY resources/config/ resources/config/
-ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1
+ENV PATH=/app/.venv/bin:$PATH PYTHONPATH=/app/src PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HF_HUB_OFFLINE=1
 USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["python", "-m", "knowledge_base"]
