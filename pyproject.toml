@@ -6,12 +6,30 @@ readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "boto3>=1.45.9",
     "en-core-web-sm",
+    "fastapi>=0.170.1",
+    "fastembed>=0.10.0",
+    "httpx>=0.29.0",
     "presidio-analyzer>=2.2.366",
+    "psycopg[binary,pool]>=3.3.11",
+    "pydantic>=2.14.4",
+    "pyyaml>=6.0.5",
+    "qdrant-client>=1.21.0",
+    "uvicorn>=0.58.0",
+    "yoyo-migrations>=9.0.0",
 ]
 
 [dependency-groups]
-dev = ["coverage>=7.6", "mypy>=1.13", "pytest>=8.3", "ruff>=0.8"]
+dev = [
+    "boto3-stubs[s3,sqs]>=1.45.8",
+    "coverage>=7.6",
+    "mypy>=1.13",
+    "pytest>=8.3",
+    "ruff>=0.8",
+    "testcontainers>=4.16.0",
+    "types-pyyaml>=6.0.12.20261226",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -40,6 +58,7 @@ ignore = [
   "INP001",  # tests are not a package
   "PLR2004", # expected values are clearer inline
   "S101",    # pytest asserts
+  "S105",    # made-up secrets
 ]
 
 [tool.ruff.lint.mccabe]
@@ -51,10 +70,16 @@ max-statements = 40
 [tool.mypy]
 strict = true
 files = ["src", "tests"]
+mypy_path = ["tests/e2e"]
+
+[[tool.mypy.overrides]]
+module = ["yoyo"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--strict-markers"
+pythonpath = ["tests/e2e"]
 
 [tool.coverage.run]
 source = ["knowledge_base"]
