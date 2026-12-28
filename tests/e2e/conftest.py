@@ -27,6 +27,7 @@ from knowledge_base.config import Config, load_config
 from knowledge_base.logs import set_up_logs
 
 QDRANT_KEY = "qdrant-key-for-tests"
+ADMIN_TOKEN = "admin-token-for-tests-0123456789abcdef"
 PATIENCE_SECONDS = 30
 
 
@@ -44,9 +45,10 @@ class System:
     qdrant: QdrantClient
     qdrant_container: DockerContainer
 
-    def put(self, key: str, text: str, *, expect: str = "ready") -> None:
+    def put(self, key: str, content: str | bytes, *, expect: str = "ready") -> None:
         """Upload a file and wait until the worker is done with this content."""
-        etag = self.s3.put_object(Bucket=self.config.aws.bucket, Key=key, Body=text.encode())["ETag"]
+        body = content.encode() if isinstance(content, str) else content
+        etag = self.s3.put_object(Bucket=self.config.aws.bucket, Key=key, Body=body)["ETag"]
         self.eventually(lambda: self.record(key)[:2] == (expect, etag), f"{key} {expect}")
 
     def remove(self, key: str) -> None:
@@ -64,6 +66,9 @@ class System:
     def ask(self, question: str, *, team: str = "search", model: str | None = None) -> httpx.Response:
         body = {"question": question} | ({"model": model} if model else {})
         return self.http.post("/v1/knowledge/query", json=body, headers={"Authorization": f"Bearer {KEYS[team]}"})
+
+    def admin(self, method: str, path: str, *, token: str = ADMIN_TOKEN) -> httpx.Response:
+        return self.http.request(method, f"/admin/v1/knowledge{path}", headers={"Authorization": f"Bearer {token}"})
 
     def stored(self) -> str:
         """Return everything Qdrant holds, as text."""
@@ -146,6 +151,7 @@ def system() -> Iterator[System]:
             "DATABASE_URL": dsn,
             "QDRANT_API_KEY": QDRANT_KEY,
             "SWITCHYARD_SERVICE_TOKEN": SERVICE_TOKEN,
+            "SWITCHYARD_ADMIN_TOKEN": ADMIN_TOKEN,
             "AWS_ACCESS_KEY_ID": "test",
             "AWS_SECRET_ACCESS_KEY": "test",
         }

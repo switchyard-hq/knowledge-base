@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-_SHORTEST_SERVICE_TOKEN = 32
+_SHORTEST_TOKEN = 32
 
 Seconds = Annotated[float, Field(gt=0)]
 
@@ -27,6 +27,12 @@ class Server(_Settings):
 
     port: Annotated[int, Field(gt=0, lt=65536)]
     drain_seconds: Seconds
+
+
+class AdminApi(_Settings):
+    """Who may see and recheck files."""
+
+    admin_token_env: str
 
 
 class Database(_Settings):
@@ -90,6 +96,7 @@ class Config(_Settings):
 
     log: Log
     server: Server
+    admin_api: AdminApi
     database: Database
     qdrant: Qdrant
     aws: Aws
@@ -116,10 +123,10 @@ def read_secret(name: str) -> str:
     return value
 
 
-def read_service_token(name: str) -> str:
-    """Return the token the services share, refusing one that could be guessed."""
+def read_token(name: str) -> str:
+    """Return the services' or the admins' token, refusing one that could be guessed."""
     token = read_secret(name)
-    if len(token) < _SHORTEST_SERVICE_TOKEN:
-        message = f"secret {name} is shorter than {_SHORTEST_SERVICE_TOKEN} characters"
+    if len(token) < _SHORTEST_TOKEN:
+        message = f"secret {name} is shorter than {_SHORTEST_TOKEN} characters"
         raise ValueError(message)
     return token

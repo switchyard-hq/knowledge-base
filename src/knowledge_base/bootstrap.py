@@ -12,7 +12,7 @@ from psycopg_pool import ConnectionPool
 from qdrant_client import QdrantClient
 
 from knowledge_base.answering.answer import AnswerQuestion
-from knowledge_base.config import Config, read_secret, read_service_token
+from knowledge_base.config import Config, read_secret, read_token
 from knowledge_base.infra.embedding import Embedder
 from knowledge_base.infra.file_text import FileText
 from knowledge_base.infra.gateway_model import GatewayModel
@@ -21,8 +21,10 @@ from knowledge_base.infra.personal_data_detector import PersonalDataDetector
 from knowledge_base.infra.postgres_register import PostgresRegister, migrate
 from knowledge_base.infra.qdrant_index import QdrantIndex
 from knowledge_base.infra.rest import create_app
+from knowledge_base.infra.rest_admin import add_admin_routes
 from knowledge_base.infra.s3_bucket import S3Bucket
-from knowledge_base.infra.sqs_worker import SqsWorker
+from knowledge_base.infra.sqs_worker import SqsQueue, SqsWorker
+from knowledge_base.ingestion.files import ManageFiles
 from knowledge_base.ingestion.ingest import Ingest
 from knowledge_base.protection.filter import Filter
 
@@ -54,7 +56,7 @@ def run_api(config: Config, stop: Event) -> None:
     sensitive = Filter(PersonalDataDetector(config.protection.company_email_domains))
     team_manager = httpx.Client(
         base_url=config.team_manager.url,
-        headers={"Authorization": f"Bearer {read_service_token(config.team_manager.service_token_env)}"},
+        headers={"Authorization": f"Bearer {read_token(config.team_manager.service_token_env)}"},
         timeout=config.team_manager.timeout_seconds,
     )
     gateway = httpx.Client(base_url=config.llm_gateway.url, timeout=config.llm_gateway.timeout_seconds)
@@ -63,7 +65,10 @@ def run_api(config: Config, stop: Event) -> None:
         refresher = Thread(target=keys.run, args=(stop,))
         refresher.start()
         answerer = AnswerQuestion(index, register, GatewayModel(gateway), sensitive)
+        sqs = boto3.client("sqs", region_name=config.aws.region, endpoint_url=config.aws.endpoint_url)
+        files = ManageFiles(register, SqsQueue(sqs, config.aws.queue_url))
         app = create_app(answerer, keys, config.llm_gateway.default_model, [register.ping, index.ping])
+        add_admin_routes(app, files, read_token(config.admin_api.admin_token_env))
         _serve(
             uvicorn.Config(
                 app,

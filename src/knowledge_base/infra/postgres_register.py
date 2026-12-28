@@ -1,6 +1,6 @@
 """The file register in PostgreSQL, and its migrations."""
 
-from collections.abc import Collection, Iterator
+from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from importlib.resources import as_file, files
 from uuid import UUID, uuid4
@@ -11,6 +11,7 @@ from psycopg_pool import ConnectionPool
 from yoyo import get_backend, read_migrations
 
 from knowledge_base.documents.register import Document, Status
+from knowledge_base.ingestion.files import FileRecord
 from knowledge_base.unavailable import UnavailableError
 
 type Pool = ConnectionPool[psycopg.Connection[TupleRow]]
@@ -29,7 +30,7 @@ def migrate(dsn: str) -> None:
 
 
 class PostgresRegister:
-    """Implements ingestion.ingest.Register and answering.answer.LiveVersions."""
+    """Implements ingestion.ingest.Register, ingestion.files.FileRecords and answering.answer.LiveVersions."""
 
     def __init__(self, pool: Pool) -> None:
         self._pool = pool
@@ -100,6 +101,37 @@ class PostgresRegister:
             """,
             (document_id,),
         )
+
+    def list_files(self, status: Status | None, after: str, limit: int) -> Sequence[FileRecord]:
+        """Return the files whose key follows after, in the order of their keys (uq_documents_object_key)."""
+        try:
+            with self._pool.connection() as connection:
+                rows = connection.execute(
+                    """
+                    SELECT id, object_key, status, status_reason, passage_count, updated_at FROM documents
+                    WHERE object_key > %(after)s AND (%(status)s::text IS NULL OR status = %(status)s)
+                    ORDER BY object_key LIMIT %(limit)s
+                    """,
+                    {"after": after, "status": status, "limit": limit},
+                ).fetchall()
+        except psycopg.OperationalError as err:
+            raise UnavailableError from err
+        return [FileRecord(row[0], row[1], Status(row[2]), row[3], row[4], row[5]) for row in rows]
+
+    def reopen(self, file_id: UUID) -> str | None:
+        """Mark the file as not processed yet and return its key, None if it is unknown; what is live stays live."""
+        try:
+            with self._pool.connection() as connection:
+                row = connection.execute(
+                    """
+                    UPDATE documents SET status = 'processing', status_reason = NULL, updated_at = now()
+                    WHERE id = %s RETURNING object_key
+                    """,
+                    (file_id,),
+                ).fetchone()
+        except psycopg.OperationalError as err:
+            raise UnavailableError from err
+        return row[0] if row else None
 
     def live_versions(self, document_ids: Collection[UUID]) -> set[UUID]:
         """Return the live versions of these documents (pk_documents)."""

@@ -6,6 +6,8 @@ log:
 server:
   port: 18090
   drain_seconds: 5
+admin_api:
+  admin_token_env: SWITCHYARD_ADMIN_TOKEN
 database:
   dsn_env: DATABASE_URL
   max_connections: 5

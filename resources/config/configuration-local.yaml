@@ -7,6 +7,9 @@ server:
   port: 8080
   # How long questions in hand may take to finish when the process stops.
   drain_seconds: 10
+admin_api:
+  # Lists files and has them checked again.
+  admin_token_env: SWITCHYARD_ADMIN_TOKEN
 database:
   # PostgreSQL: each file's state and live version.
   dsn_env: DATABASE_URL
