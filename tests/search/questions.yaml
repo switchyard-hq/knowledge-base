@@ -1,0 +1,52 @@
+# What search is measured with: made-up questions over the made-up files in files/.
+# meaning: asked in other words than the file's. exact: asked by a code or a name.
+# nothing: no file says it.
+meaning:
+  Can I ship new code right before the weekend?: deployments.md > When to release
+  The new build is broken: deployments.md > Going back to the last version
+  Who has to sign off before we go live?: deployments.md > Approval
+  How do we show something new to only a few users?: deployments.md > Feature switches
+  What happens if I sleep through a page?: on-call.md > Answering an alert
+  How bad must an outage be to wake somebody up?: on-call.md > Severity levels
+  Do we need a post-mortem?: on-call.md > After an incident
+  How much vacation do I get?: time-off.md > Annual leave
+  My wife is having a baby: time-off.md > Parental leave
+  My grandmother passed away: time-off.md > Bereavement
+  I have the flu and cannot come in: time-off.md > When you are ill
+  May I fly business class to Tokyo?: travel.md > Booking flights
+  How much can I spend on dinner in another city?: travel.md > Meals
+  How do I claim back what I paid on a trip?: travel.md > Getting your money back
+  Somebody took my computer from the car: laptops.md > Lost or stolen
+  I would like a monitor for my home desk: laptops.md > Screens and keyboards
+  I got a strange email asking for my password: security.md > Suspicious mail
+  How do I send a big document to a client?: security.md > Sharing files outside the company
+  How do I avoid charging a customer twice?: api-guide.md > Repeating a request safely
+  How long will the old interface keep working?: api-guide.md > Versions
+  Where can I plug in my electric car?: office.md > Parking
+  How many days must I be at my desk in the building?: office.md > Working from home
+  Will the company pay for a training?: hiring.md > Courses and conferences
+  Who helps me when I am new?: hiring.md > First weeks
+  Which device works far away from the farm house?: products.md > Part GW-7-LR
+exact:
+  ERR_CONN_4012: connection-errors.md > ERR_CONN_4012
+  What does ERR_CONN_4014 mean?: connection-errors.md > ERR_CONN_4014
+  How do I fix err_conn_4011?: connection-errors.md > ERR_CONN_4011
+  I get ERR_AUTH_2002 when I call the service: connection-errors.md > ERR_AUTH_2002
+  Is PAY-1191 fixed?: tickets.md > PAY-1191
+  What was PAY-1187 about?: tickets.md > PAY-1187
+  Status of WEB-0351: tickets.md > WEB-0351
+  What is part TX-200-W?: products.md > Part TX-200-W
+  Tell me about HX-410: products.md > Part HX-410
+  What is the X-Signature-256 header for?: api-guide.md > Webhooks
+  What came with release 8.4.3?: tickets.md > PAY-1191
+  How many devices can a GW-7 connect?: products.md > Part GW-7
+  Battery life of the TX-200-B: products.md > Part TX-200-B
+nothing:
+  - What is the boiling point of tungsten?
+  - Who won the football world cup in 1998?
+  - How do I bake sourdough bread?
+  - What does ERR_DISK_9001 mean?
+  - Write a poem about the sea
+  - What is the capital of Mongolia?
+  - How do I train a puppy to sit?
+  - Which planet has the most moons?

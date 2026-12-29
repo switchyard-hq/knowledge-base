@@ -168,3 +168,12 @@ def test_health_and_unknown_routes(system: System) -> None:
     assert system.http.get("/health").json() == {"status": "ok"}
     response = system.http.get("/nowhere")
     assert (response.status_code, response.json()["error"]["code"]) == (404, "not_found")
+
+
+def test_a_code_is_answered_from_its_own_passage(system: System) -> None:
+    codes = [f"ERR_CONN_{number}" for number in range(4005, 4020)]
+    sections = [f"## {code}\n\nThe connection failed: see runbook step {code[-2:]}." for code in codes]
+    system.put("knowledge/teams/search/errors.md", "\n\n".join(sections))
+    answer = system.ask("How do I fix err_conn_4012?").json()
+    assert answer["citations"][0]["section"] == "ERR_CONN_4012"
+    assert "step 12" in answer["answer"]

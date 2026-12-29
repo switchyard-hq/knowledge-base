@@ -30,6 +30,7 @@ The canonical contracts live in the umbrella repo's [`contracts/`](https://githu
 | | Behaviour | Proven by |
 |---|---|---|
 | Finds uploaded files | A `.md`, `.txt`, `.html`, `.docx` or `.pdf` file (up to 25 MB; text and HTML in UTF-8) becomes searchable with no other step | `test_an_uploaded_file_answers_with_its_source`, `test_word_and_pdf_files_answer_too_but_never_with_pay` |
+| Finds codes exactly | `ERR_CONN_4012` finds its own passage, not its neighbours' | `test_a_code_is_answered_from_its_own_passage` |
 | Keeps teams apart | The folder decides who reads a file, the API key decides which team asks | `test_a_team_never_sees_another_teams_file` |
 | Keeps pay and personal data out | Of the search database, the model's prompt, the answer and the logs | `test_a_planted_salary_reaches_nothing` |
 | Refuses payroll files | A table with a pay column, or a file that is mostly sensitive, is not kept at all | `test_a_payroll_file_is_refused_whole` |
@@ -51,6 +52,22 @@ The canonical contracts live in the umbrella repo's [`contracts/`](https://githu
 - **Word:** text, headings, lists and tables. Comments, deleted text, headers, footers and pictures are left out.
 - **PDF:** text and tables, without headings. A scan has no text and is refused, as is a file with a password. A page set in columns is read across them, so search finds it less well.
 - **HTML:** what a page shows without running its scripts.
+
+### How search works
+
+Every question is searched by meaning. If it holds a code, such as `ERR_CONN_4012`, `TX-200-W` or `8.4.3`, passages with exactly that code are searched for too, and count double. A code is a word with an underscore, one that mixes letters and digits, or a number of five characters or more. Both searches see only what the team may read.
+
+`tests/search` holds 46 made-up questions over 12 made-up files, 70 passages in all. The model reads the first 6 passages found:
+
+| Search | In other words (25): first / read | By a code (13): first / read | No answer (8): nothing found | Median time |
+|---|---|---|---|---|
+| By meaning only | 14 / 22 | 10 / 12 | 6 | 29 ms |
+| By meaning and every word | 10 / 18 | 12 / 13 | 4 | 36 ms |
+| **By meaning and code (used)** | **14 / 22** | **13 / 13** | **6** | **31 ms** |
+| The same, reranked by `ms-marco-MiniLM-L-6-v2` | 14 / 22 | 11 / 13 | | 172 ms |
+| The same, reranked by `bge-reranker-base` (1 GB) | 14 / 22 | 13 / 13 | | 1,060 ms |
+
+So there is no reranker: it found nothing more and took 5 to 30 times as long. Measured on a laptop with 8 threads on 2026-12-29. The set is small, so it shows what breaks search rather than how well it does on your files. `tests/e2e/test_search.py` fails if the used search gets worse.
 
 ## Sensitive data
 

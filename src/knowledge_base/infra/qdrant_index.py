@@ -2,11 +2,13 @@
 
 What crosses the boundary: a passage becomes a point whose payload names its
 document, version and audience. Every search carries the audience filter.
+A point has a vector for its meaning and, if its text holds codes, one for those.
 """
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from itertools import batched
 from uuid import UUID, uuid5
+from zlib import crc32
 
 from qdrant_client import QdrantClient
 from qdrant_client.http.exceptions import ApiException
@@ -19,18 +21,32 @@ from qdrant_client.models import (
     KeywordIndexType,
     MatchAny,
     MatchValue,
+    Modifier,
     PayloadSchemaType,
     PointStruct,
+    PointVectors,
+    Prefetch,
+    Rrf,
+    RrfQuery,
+    SparseVector,
+    SparseVectorConfig,
+    SparseVectorNameConfig,
     VectorParams,
+    VectorStruct,
 )
 
 from knowledge_base.answering.answer import Hit
+from knowledge_base.documents.codes import find_codes
 from knowledge_base.documents.location import Audience, Location
 from knowledge_base.documents.text import Passage
 from knowledge_base.infra.embedding import DIMENSIONS, Embedder
 from knowledge_base.unavailable import UnavailableError
 
 _BATCH = 64
+_MEANING = ""  # Qdrant's name for the vector without one
+_CODES = "codes"
+# A passage holding the question's code beats one that only looks like it.
+_CODES_WEIGHT = 2.0
 
 
 class QdrantIndex:
@@ -56,6 +72,26 @@ class QdrantIndex:
         audience = KeywordIndexParams(type=KeywordIndexType.KEYWORD, is_tenant=True)
         self._client.create_payload_index(self._collection, "audience", audience)
         self._client.create_payload_index(self._collection, "document_id", PayloadSchemaType.KEYWORD)
+        self._prepare_codes()
+
+    def _prepare_codes(self) -> None:
+        """Make codes searchable, also in the passages saved before they were."""
+        if (self._client.get_collection(self._collection).config.metadata or {}).get(_CODES):
+            return
+        # IDF: the fewer passages hold a code, the more it counts.
+        codes = SparseVectorNameConfig(sparse=SparseVectorConfig(modifier=Modifier.IDF))
+        self._client.create_vector_name(self._collection, _CODES, codes)
+        offset = None
+        while True:
+            points, offset = self._client.scroll(self._collection, limit=_BATCH, offset=offset)
+            payloads = [(point.id, point.payload) for point in points if point.payload]
+            vectors = [(id_, _codes_vector([*p["section"], p["text"]])) for id_, p in payloads]
+            if updates := [PointVectors(id=id_, vector={_CODES: v}) for id_, v in vectors if v]:
+                self._client.update_vectors(self._collection, updates, wait=True)
+            if offset is None:
+                break
+        # Only now, so that an upgrade cut short is done again.
+        self._client.update_collection(self._collection, metadata={_CODES: True})
 
     def add(self, document_id: UUID, version: UUID, location: Location, passages: Sequence[Passage]) -> None:
         """Save a version's passages."""
@@ -64,7 +100,7 @@ class QdrantIndex:
             points = [
                 PointStruct(
                     id=str(uuid5(version, str(passage.position))),
-                    vector=vector,
+                    vector=_vectors(vector, passage),
                     payload={
                         "document_id": str(document_id),
                         "version": str(version),
@@ -87,15 +123,23 @@ class QdrantIndex:
         self._client.delete(self._collection, FilterSelector(filter=others), wait=True)
 
     def find(self, question: str, audiences: Collection[Audience], limit: int) -> list[Hit]:
-        """Return the closest passages open to any of these audiences, best first."""
+        """Return the passages closest in meaning or holding the question's codes, best first."""
         readable = FieldCondition(key="audience", match=MatchAny(any=[audience.tag for audience in audiences]))
-        try:
-            found = self._client.query_points(
-                self._collection,
+        allowed = Filter(must=[readable])
+        searches = [
+            Prefetch(
                 query=self._embedder.embed_question(question),
-                query_filter=Filter(must=[readable]),
+                filter=allowed,
                 limit=limit,
                 score_threshold=self._minimum_score,
+            )
+        ]
+        if codes := _codes_vector([question]):
+            searches.append(Prefetch(query=codes, using=_CODES, filter=allowed, limit=limit))
+        weights = [1.0, _CODES_WEIGHT][: len(searches)]
+        try:
+            found = self._client.query_points(
+                self._collection, prefetch=searches, query=RrfQuery(rrf=Rrf(weights=weights)), limit=limit
             )
         except ApiException as err:
             raise UnavailableError from err
@@ -111,3 +155,14 @@ class QdrantIndex:
             self._client.get_collection(self._collection)
         except ApiException as err:
             raise UnavailableError from err
+
+
+def _vectors(meaning: list[float], passage: Passage) -> VectorStruct:
+    codes = _codes_vector([*passage.section, passage.text])
+    return {_MEANING: meaning, _CODES: codes} if codes else {_MEANING: meaning}
+
+
+def _codes_vector(texts: Iterable[str]) -> SparseVector | None:
+    """Return a vector with a dimension per code, None without codes, as Qdrant takes no empty one."""
+    dimensions = sorted({crc32(code.encode()) for code in find_codes("\n".join(texts))})
+    return SparseVector(indices=dimensions, values=[1.0] * len(dimensions)) if dimensions else None
