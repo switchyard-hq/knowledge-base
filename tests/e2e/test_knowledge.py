@@ -1,11 +1,13 @@
 """What a team can find, and what nobody can."""
 
 import json
+from collections.abc import Callable
 from uuid import uuid4
 
 import pytest
 from conftest import System
 from neighbours import BUDGET_ERROR, EXPIRED_KEY, KEYS
+from office_files import pdf, word
 
 LEAVE = "Every employee gets 90 days of paid parental leave."
 ASK_LEAVE = "How many days of parental leave do we get?"
@@ -69,6 +71,20 @@ def test_a_payroll_file_is_refused_whole(system: System) -> None:
     system.put(key, "Staff list, zanzibar office.\n\n| Name | Salary |\n|---|---|\n| Ali | 212346 |", expect="refused")
     assert system.record(key)[2] == "holds sensitive data: pay"
     assert "zanzibar" not in system.stored()
+
+
+@pytest.mark.parametrize(("suffix", "make"), [("docx", word), ("pdf", pdf)])
+def test_word_and_pdf_files_answer_too_but_never_with_pay(
+    system: System, suffix: str, make: Callable[..., bytes]
+) -> None:
+    folder = "knowledge/teams/search"
+    fact = f"The {suffix} canteen serves lunch from noon."
+    system.put(f"{folder}/canteen.{suffix}", make("Canteen", [fact, "Omar's salary is $313,131 a year."]))
+    system.put(f"{folder}/staff.{suffix}", make("Staff", [], [("Name", "Salary"), ("Ali", "313132")]), expect="refused")
+    assert fact in system.ask(f"When does the {suffix} canteen serve lunch?").json()["answer"]
+    for text in (system.stored(), json.dumps(system.neighbours.prompts), system.logs.getvalue()):
+        assert "313,131" not in text
+        assert "313132" not in text
 
 
 def test_an_edit_and_a_deletion_take_the_old_text_out(system: System) -> None:

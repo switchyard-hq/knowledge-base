@@ -1,4 +1,4 @@
-"""Takes S3 notifications from SQS and has each file they name looked at again."""
+"""Takes S3 notifications from SQS and has each file they name looked at again; also sends such notifications."""
 
 from __future__ import annotations
 
@@ -7,9 +7,11 @@ import logging
 from contextlib import contextmanager
 from threading import Event, Thread
 from typing import TYPE_CHECKING
-from urllib.parse import unquote_plus
+from urllib.parse import quote_plus, unquote_plus
 
 from botocore.exceptions import BotoCoreError, ClientError
+
+from knowledge_base.unavailable import UnavailableError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -21,6 +23,22 @@ _LOG = logging.getLogger(__name__)
 # Also the longest a worker takes to notice that it should stop.
 _LONGEST_POLL_SECONDS = 5
 _PAUSE_AFTER_ERROR_SECONDS = 5
+
+
+class SqsQueue:
+    """Implements ingestion.files.Queue."""
+
+    def __init__(self, client: SQSClient, queue_url: str) -> None:
+        self._client = client
+        self._queue_url = queue_url
+
+    def ask_for(self, key: str) -> None:
+        """Send what S3 would send if the file had just changed."""
+        body = json.dumps({"Records": [{"s3": {"object": {"key": quote_plus(key)}}}]})
+        try:
+            self._client.send_message(QueueUrl=self._queue_url, MessageBody=body)
+        except (BotoCoreError, ClientError) as err:
+            raise UnavailableError from err
 
 
 class SqsWorker:

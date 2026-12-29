@@ -89,3 +89,11 @@ def test_hostile_text_cannot_keep_the_check_busy(unit: str) -> None:
     tells_pay(text)
     mentions_amount(text)
     assert perf_counter() - started < 2
+
+
+def test_a_long_table_cannot_keep_the_column_check_busy() -> None:
+    table = "| Staff |  |\n" + "| Salary | Office |\n" * 20_000
+    started = perf_counter()
+    assert not has_pay_column(table)
+    assert has_pay_column(table + "| 212346 | Lahore |")
+    assert perf_counter() - started < 2

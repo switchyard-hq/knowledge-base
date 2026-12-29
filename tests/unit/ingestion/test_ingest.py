@@ -8,6 +8,7 @@ import pytest
 from knowledge_base.documents.location import Location
 from knowledge_base.documents.register import Document, Status
 from knowledge_base.documents.text import Passage
+from knowledge_base.infra.file_text import FileText
 from knowledge_base.ingestion.ingest import LARGEST_FILE_BYTES, FileInfo, Ingest
 from knowledge_base.protection.filter import Filter, Finding
 
@@ -106,7 +107,7 @@ class World:
         self.bucket, self.register, self.index = BucketFake(), RegisterFake(), IndexFake()
         self.detector = DetectorFake()
         self.ingest = Ingest(
-            self.bucket, self.register, self.index, Filter(self.detector), lambda text: len(text.split())
+            self.bucket, FileText(), self.register, self.index, Filter(self.detector), lambda text: len(text.split())
         )
 
     def put(self, text: str, key: str = KEY) -> Status:

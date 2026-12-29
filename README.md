@@ -29,12 +29,13 @@ The canonical contracts live in the umbrella repo's [`contracts/`](https://githu
 
 | | Behaviour | Proven by |
 |---|---|---|
-| Finds uploaded files | A `.md` or `.txt` file (UTF-8, up to 25 MB) becomes searchable with no other step | `test_an_uploaded_file_answers_with_its_source` |
+| Finds uploaded files | A `.md`, `.txt`, `.html`, `.docx` or `.pdf` file (up to 25 MB; text and HTML in UTF-8) becomes searchable with no other step | `test_an_uploaded_file_answers_with_its_source`, `test_word_and_pdf_files_answer_too_but_never_with_pay` |
 | Keeps teams apart | The folder decides who reads a file, the API key decides which team asks | `test_a_team_never_sees_another_teams_file` |
 | Keeps pay and personal data out | Of the search database, the model's prompt, the answer and the logs | `test_a_planted_salary_reaches_nothing` |
 | Refuses payroll files | A table with a pay column, or a file that is mostly sensitive, is not kept at all | `test_a_payroll_file_is_refused_whole` |
 | Checks every source | A citation counts only if its quote stands in a passage the model was shown; with none left there is no answer | `test_an_invented_source_or_a_leaked_salary_is_withheld` |
 | Says when it doesn't know | "I can't find this in the documents"; if the search finds nothing, no model is called | `test_what_is_not_in_the_documents_costs_no_model_call` |
+| Shows admins every file | Its state and why it is refused; any file can be checked again | `tests/e2e/test_files.py` |
 | Follows edits and deletions | Old text stops being found | `test_an_edit_and_a_deletion_take_the_old_text_out` |
 
 ### Folders
@@ -44,6 +45,12 @@ The canonical contracts live in the umbrella repo's [`contracts/`](https://githu
 | `knowledge/teams/<team-slug>/...` | that team |
 | `knowledge/shared/...` | every team: whoever may write here can publish to everyone |
 | anywhere else | nobody, the file is refused |
+
+### What is read
+
+- **Word:** text, headings, lists and tables. Comments, deleted text, headers, footers and pictures are left out.
+- **PDF:** text and tables, without headings. A scan has no text and is refused, as is a file with a password. A page set in columns is read across them, so search finds it less well.
+- **HTML:** what a page shows without running its scripts.
 
 ## Sensitive data
 
@@ -63,6 +70,8 @@ The same check runs on a file before it is saved, on the question, on the passag
 | Route | Auth | Use |
 |---|---|---|
 | `POST /v1/knowledge/query` | team key | answer `{"question": "...", "model": "smart"}`; `model` is optional |
+| `GET /admin/v1/knowledge/files` | admin token | list files by key, 50 at a time; `status`, `limit` and `after` (the last answer's `next_after`) narrow it |
+| `POST /admin/v1/knowledge/files/{id}/check-again` | admin token | process a file from the start: after a failure, a change of the rules, or to rebuild Qdrant |
 | `GET /health`, `GET /ready` | none | liveness; readiness (keys loaded, PostgreSQL and Qdrant answer) |
 | `GET /openapi.json`, `GET /docs` | none | the spec, generated from code, and Swagger UI |
 
@@ -87,7 +96,7 @@ Errors have OpenAI's shape. The gateway's own errors, such as 429 `budget_exceed
 | team-manager | the last known keys stay valid |
 | S3 or SQS | new files wait; questions still work |
 
-A message that fails comes back after `aws.hold_seconds`. Give the queue a redrive policy, so that a file that always fails ends in a failed-message queue instead of being tried forever.
+A message that fails comes back after `aws.hold_seconds`. Give the queue a redrive policy, so that a file that always fails ends in a failed-message queue instead of being tried forever. Its state is then `failed`; once the cause is gone, have it checked again through the admin API.
 
 ## Configuration
 
@@ -98,8 +107,9 @@ One file per profile, `resources/config/configuration-<profile>.yaml`, picked by
 | `DATABASE_URL` | the PostgreSQL address (`database.dsn_env`) |
 | `QDRANT_API_KEY` | Qdrant's key (`qdrant.api_key_env`) |
 | `SWITCHYARD_SERVICE_TOKEN` | the token the services share, 32+ characters (`team_manager.service_token_env`); `api` only |
+| `SWITCHYARD_ADMIN_TOKEN` | the admins' token, 32+ characters (`admin_api.admin_token_env`); `api` only |
 
-The worker finds its AWS credentials the standard way; in AWS, give it an IAM role instead of keys. It needs `s3:GetObject` and `s3:ListBucket` on the bucket, and `sqs:ReceiveMessage`, `sqs:DeleteMessage` and `sqs:ChangeMessageVisibility` on the queue.
+Both processes find their AWS credentials the standard way; in AWS, give them IAM roles instead of keys. The `api` needs `sqs:SendMessage` on the queue. The worker needs `s3:GetObject` and `s3:ListBucket` on the bucket, and `sqs:ReceiveMessage`, `sqs:DeleteMessage` and `sqs:ChangeMessageVisibility` on the queue.
 
 ## Development
 
