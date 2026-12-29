@@ -38,10 +38,10 @@ class Hit:
 
 
 class Search(Protocol):
-    """Finds passages by meaning."""
+    """Finds passages by meaning and by code."""
 
     def find(self, question: str, audiences: Collection[Audience], limit: int) -> list[Hit]:
-        """Return the closest passages open to any of these audiences, best first."""
+        """Return the passages open to any of these audiences that fit the question, best first."""
         ...
 
 
