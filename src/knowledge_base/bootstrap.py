@@ -1,4 +1,4 @@
-"""Builds everything from the settings and runs one of the two processes."""
+"""Builds everything from the settings and runs one of the two processes, or the one-off check of all files."""
 
 import logging
 from collections.abc import Iterator
@@ -8,6 +8,8 @@ from threading import Event, Thread
 import boto3
 import httpx
 import uvicorn
+from botocore.config import Config as BotoConfig
+from prometheus_client import start_http_server
 from psycopg_pool import ConnectionPool
 from qdrant_client import QdrantClient
 
@@ -17,25 +19,36 @@ from knowledge_base.infra.embedding import Embedder
 from knowledge_base.infra.file_text import FileText
 from knowledge_base.infra.gateway_model import GatewayModel
 from knowledge_base.infra.key_directory import KeyDirectory
+from knowledge_base.infra.metrics import (
+    CountedAnswerer,
+    FileMetrics,
+    HttpMetrics,
+    QueueMetrics,
+    TimedModel,
+    TimedReconcile,
+    TimedSearch,
+    add_key_age,
+    new_registry,
+)
 from knowledge_base.infra.personal_data_detector import PersonalDataDetector
 from knowledge_base.infra.postgres_register import PostgresRegister, migrate
 from knowledge_base.infra.qdrant_index import QdrantIndex
-from knowledge_base.infra.rest import create_app
+from knowledge_base.infra.rest import add_metrics, create_app
 from knowledge_base.infra.rest_admin import add_admin_routes
 from knowledge_base.infra.s3_bucket import S3Bucket
 from knowledge_base.infra.sqs_worker import SqsQueue, SqsWorker
-from knowledge_base.ingestion.files import ManageFiles
+from knowledge_base.ingestion.files import ManageFiles, check_all
 from knowledge_base.ingestion.ingest import Ingest
 from knowledge_base.protection.filter import Filter
 
 _LOG = logging.getLogger(__name__)
+# A queue that does not answer must not hold up a Prometheus scrape.
+_QUICK = BotoConfig(connect_timeout=2, read_timeout=2, retries={"total_max_attempts": 1})
 
 
 @contextmanager
 def _storage(config: Config, embedder: Embedder) -> Iterator[tuple[PostgresRegister, QdrantIndex]]:
     """Open the register and the index, ready to use."""
-    dsn = read_secret(config.database.dsn_env)
-    migrate(dsn)
     qdrant = QdrantClient(
         url=config.qdrant.url,
         api_key=read_secret(config.qdrant.api_key_env),
@@ -43,11 +56,19 @@ def _storage(config: Config, embedder: Embedder) -> Iterator[tuple[PostgresRegis
     )
     index = QdrantIndex(qdrant, config.qdrant.collection, embedder, config.qdrant.minimum_score)
     index.prepare()
-    with ConnectionPool(dsn, min_size=1, max_size=config.database.max_connections, open=True) as pool:
+    with _register(config) as register:
         try:
-            yield PostgresRegister(pool), index
+            yield register, index
         finally:
             qdrant.close()
+
+
+@contextmanager
+def _register(config: Config) -> Iterator[PostgresRegister]:
+    dsn = read_secret(config.database.dsn_env)
+    migrate(dsn)
+    with ConnectionPool(dsn, min_size=1, max_size=config.database.max_connections, open=True) as pool:
+        yield PostgresRegister(pool)
 
 
 def run_api(config: Config, stop: Event) -> None:
@@ -64,11 +85,20 @@ def run_api(config: Config, stop: Event) -> None:
         keys = KeyDirectory(team_manager, config.team_manager.refresh_seconds)
         refresher = Thread(target=keys.run, args=(stop,))
         refresher.start()
-        answerer = AnswerQuestion(index, register, GatewayModel(gateway), sensitive)
+        registry = new_registry()
+        search, model = TimedSearch(index, registry), TimedModel(GatewayModel(gateway), registry)
+        answerer = CountedAnswerer(AnswerQuestion(search, register, model, sensitive), registry)
         sqs = boto3.client("sqs", region_name=config.aws.region, endpoint_url=config.aws.endpoint_url)
         files = ManageFiles(register, SqsQueue(sqs, config.aws.queue_url))
         app = create_app(answerer, keys, config.llm_gateway.default_model, [register.ping, index.ping])
         add_admin_routes(app, files, read_token(config.admin_api.admin_token_env))
+        add_metrics(app, HttpMetrics(registry), registry)
+        add_key_age(keys.age_seconds, registry)
+        registry.register(FileMetrics(register.count_files))
+        quick_sqs = boto3.client(
+            "sqs", region_name=config.aws.region, endpoint_url=config.aws.endpoint_url, config=_QUICK
+        )
+        registry.register(QueueMetrics(quick_sqs, config.aws.queue_url, config.aws.failed_queue_url))
         _serve(
             uvicorn.Config(
                 app,
@@ -105,6 +135,23 @@ def run_worker(config: Config, stop: Event) -> None:
     with _storage(config, embedder) as (register, index):
         ingest = Ingest(bucket, FileText(), register, index, sensitive, embedder.count_tokens)
         queue = session.client("sqs", endpoint_url=config.aws.endpoint_url)
+        registry = new_registry()
+        reconcile = TimedReconcile(ingest.reconcile, registry)
+        metrics, metrics_thread = start_http_server(config.worker.metrics_port, registry=registry)
         _LOG.info("worker started")
-        SqsWorker(queue, config.aws.queue_url, config.aws.hold_seconds, ingest.reconcile).run(stop)
+        try:
+            SqsWorker(queue, config.aws.queue_url, config.aws.hold_seconds, reconcile).run(stop)
+        finally:
+            metrics.shutdown()
+            metrics.server_close()
+            metrics_thread.join()
         _LOG.info("worker stopped")
+
+
+def run_check_all(config: Config) -> None:
+    """Have the workers process every file from the start, and return once they are told."""
+    session = boto3.Session(region_name=config.aws.region)
+    bucket = S3Bucket(session.client("s3", endpoint_url=config.aws.endpoint_url), config.aws.bucket)
+    queue = SqsQueue(session.client("sqs", endpoint_url=config.aws.endpoint_url), config.aws.queue_url)
+    with _register(config) as register:
+        _LOG.info("all files to be checked again", extra={"files": check_all(bucket, register, queue)})

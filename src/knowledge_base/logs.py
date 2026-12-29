@@ -13,7 +13,7 @@ from typing import override
 
 _OWN_LOGGER = "knowledge_base"
 # What this service's own log lines may add.
-_FIELDS = ("message_id", "results", "status", "found", "duration_ms")
+_FIELDS = ("message_id", "results", "status", "found", "files", "duration_ms")
 
 
 class JsonFormatter(logging.Formatter):

@@ -1,6 +1,6 @@
 """What an admin sees of the files, and can do about them."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
@@ -32,6 +32,18 @@ class FileRecords(Protocol):
         """Mark the file as not processed yet and return its key, None if it is unknown; what is live stays live."""
         ...
 
+    def reopen_all(self) -> Sequence[str]:
+        """Mark every file as not processed yet and return their keys; what is live stays live."""
+        ...
+
+
+class Folder(Protocol):
+    """Every file there is."""
+
+    def list_keys(self) -> Iterable[str]:
+        """Return the keys of the files in the bucket now."""
+        ...
+
 
 class Queue(Protocol):
     """Where the workers get their work."""
@@ -59,3 +71,15 @@ class ManageFiles:
             return False
         self._queue.ask_for(key)
         return True
+
+
+def check_all(folder: Folder, records: FileRecords, queue: Queue) -> int:
+    """Have every file processed from the start and return how many there are; safe to repeat.
+
+    The bucket's files and the recorded ones: the first restores lost records,
+    the second takes out files deleted while nobody was told.
+    """
+    keys = sorted({*folder.list_keys(), *records.reopen_all()})
+    for key in keys:
+        queue.ask_for(key)
+    return len(keys)

@@ -6,6 +6,8 @@ log:
 server:
   port: 18090
   drain_seconds: 5
+worker:
+  metrics_port: 18091
 admin_api:
   admin_token_env: SWITCHYARD_ADMIN_TOKEN
 database:
@@ -22,6 +24,7 @@ aws:
   endpoint_url: ""
   bucket: switchyard-knowledge
   queue_url: ""
+  failed_queue_url: ""
   hold_seconds: 10
 team_manager:
   url: ""

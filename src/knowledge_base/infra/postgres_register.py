@@ -18,6 +18,8 @@ type Pool = ConnectionPool[psycopg.Connection[TupleRow]]
 
 # Held while migrating, so two processes starting together take turns.
 _MIGRATION_LOCK = 0x6B6E6F77  # "know"
+# Well within a Prometheus scrape, which would otherwise lose every metric.
+_COUNT_TIMEOUT_SECONDS = 2
 
 
 def migrate(dsn: str) -> None:
@@ -118,6 +120,15 @@ class PostgresRegister:
             raise UnavailableError from err
         return [FileRecord(row[0], row[1], Status(row[2]), row[3], row[4], row[5]) for row in rows]
 
+    def count_files(self) -> dict[Status, int]:
+        """Return how many files are in each state; a state without files is left out."""
+        try:
+            with self._pool.connection(timeout=_COUNT_TIMEOUT_SECONDS) as connection:
+                rows = connection.execute("SELECT status, count(*) FROM documents GROUP BY status").fetchall()
+        except psycopg.OperationalError as err:
+            raise UnavailableError from err
+        return {Status(row[0]): row[1] for row in rows}
+
     def reopen(self, file_id: UUID) -> str | None:
         """Mark the file as not processed yet and return its key, None if it is unknown; what is live stays live."""
         try:
@@ -132,6 +143,17 @@ class PostgresRegister:
         except psycopg.OperationalError as err:
             raise UnavailableError from err
         return row[0] if row else None
+
+    def reopen_all(self) -> Sequence[str]:
+        """Mark every file as not processed yet and return their keys; what is live stays live."""
+        with self._pool.connection() as connection:
+            rows = connection.execute(
+                """
+                UPDATE documents SET status = 'processing', status_reason = NULL, updated_at = now()
+                RETURNING object_key
+                """
+            ).fetchall()
+        return [row[0] for row in rows]
 
     def live_versions(self, document_ids: Collection[UUID]) -> set[UUID]:
         """Return the live versions of these documents (pk_documents)."""

@@ -29,6 +29,12 @@ class Server(_Settings):
     drain_seconds: Seconds
 
 
+class Worker(_Settings):
+    """The file processor."""
+
+    metrics_port: Annotated[int, Field(gt=0, lt=65536)]
+
+
 class AdminApi(_Settings):
     """Who may see and recheck files."""
 
@@ -59,6 +65,7 @@ class Aws(_Settings):
     endpoint_url: str | None
     bucket: str
     queue_url: str
+    failed_queue_url: str
     hold_seconds: Annotated[int, Field(ge=10, le=43200)]
 
 
@@ -96,6 +103,7 @@ class Config(_Settings):
 
     log: Log
     server: Server
+    worker: Worker
     admin_api: AdminApi
     database: Database
     qdrant: Qdrant

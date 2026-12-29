@@ -2,9 +2,12 @@
 
 from uuid import uuid4
 
+import psycopg
 import pytest
 from conftest import System
 from qdrant_client import models
+
+from knowledge_base.bootstrap import run_check_all
 
 
 def test_an_admin_sees_every_file_and_why_one_is_refused(system: System) -> None:
@@ -53,3 +56,23 @@ def test_files_are_for_admins_only(system: System, token: str) -> None:
         )
         assert (response.status_code, response.json()["error"]["code"]) == (401, "unauthorized")
     assert system.http.get("/admin/v1/knowledge/files").status_code == 401
+
+
+def test_checking_all_files_restores_everything_from_the_bucket(system: System) -> None:
+    kept, unrecorded, vanished = (f"knowledge/shared/{name}.txt" for name in ("kept", "unrecorded", "vanished"))
+    system.put(kept, "The sauna is on the ninth floor.")
+    system.put(unrecorded, "The trampoline is on the roof.")
+    # Every passage is lost, one file's record too, and a file is gone from the bucket without a word.
+    system.qdrant.delete(system.config.qdrant.collection, models.Filter(), wait=True)
+    with psycopg.connect(system.dsn) as connection:
+        connection.execute("DELETE FROM documents WHERE object_key = %s", (unrecorded,))
+        connection.execute(
+            "INSERT INTO documents (id, object_key, status, etag) VALUES (%s, %s, 'ready', 'old')", (uuid4(), vanished)
+        )
+    assert not system.ask("Where is the sauna?").json()["found"]
+
+    run_check_all(system.config)
+
+    system.eventually(lambda: "ninth floor" in system.ask("Where is the sauna?").text, "kept found")
+    system.eventually(lambda: "roof" in system.ask("Where is the trampoline?").text, "unrecorded found")
+    system.eventually(lambda: system.record(vanished)[0] == "deleted", "vanished deleted")

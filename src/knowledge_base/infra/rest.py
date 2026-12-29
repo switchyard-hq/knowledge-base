@@ -1,7 +1,7 @@
 """The HTTP API. Errors have OpenAI's shape, like the gateway's."""
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from time import perf_counter
 from typing import Annotated, Any, Protocol
 
@@ -9,6 +9,7 @@ from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, generate_latest
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException
 
@@ -39,6 +40,18 @@ class Keys(Protocol):
 
     def team_of(self, key: str) -> str | None:
         """Return the key's team, None if the key is not valid."""
+        ...
+
+
+class RequestObserver(Protocol):
+    """Is told about every request, for metrics."""
+
+    def request_started(self) -> None:
+        """Hear that a request came in."""
+        ...
+
+    def request_finished(self, route: str, method: str, status: int, seconds: float) -> None:
+        """Hear how it ended; route is a pattern, never the path itself."""
         ...
 
 
@@ -143,6 +156,27 @@ def create_app(answerer: Answerer, keys: Keys, default_model: str, checks: Seque
         return StatusBody(status="ready")
 
     return app
+
+
+def add_metrics(app: FastAPI, observer: RequestObserver, registry: CollectorRegistry) -> None:
+    """Tell observer about every request, and add the route Prometheus reads."""
+
+    @app.middleware("http")
+    async def observe(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+        started = perf_counter()
+        observer.request_started()
+        status = 500  # what an unexpected error becomes further out
+        try:
+            response = await call_next(request)
+            status = response.status_code
+        finally:
+            route = getattr(request.scope.get("route"), "path", "unmatched")
+            observer.request_finished(route, request.method, status, perf_counter() - started)
+        return response
+
+    @app.get("/metrics", include_in_schema=False)
+    def metrics() -> Response:
+        return Response(generate_latest(registry), media_type=CONTENT_TYPE_LATEST)
 
 
 def _since(started: float) -> int:
