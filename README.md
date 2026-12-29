@@ -75,6 +75,8 @@ The same check runs on a file before it is saved, on the question, on the passag
 | `GET /health`, `GET /ready` | none | liveness; readiness (keys loaded, PostgreSQL and Qdrant answer) |
 | `GET /openapi.json`, `GET /docs` | none | the spec, generated from code, and Swagger UI |
 
+`api/openapi/knowledge-base.json` is a copy of the spec, which the admin console generates its types from. After changing a route, run `make docs`; CI fails if the copy is out of date.
+
 ```json
 {
   "answer": "You get 90 days of paid parental leave [1].",

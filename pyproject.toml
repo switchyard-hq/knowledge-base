@@ -62,6 +62,7 @@ ignore = [
   "S101",    # pytest asserts
   "S105",    # made-up secrets
 ]
+"scripts/**" = ["INP001"]  # scripts are not a package
 
 [tool.ruff.lint.mccabe]
 max-complexity = 10
@@ -71,7 +72,7 @@ max-statements = 40
 
 [tool.mypy]
 strict = true
-files = ["src", "tests"]
+files = ["src", "tests", "scripts"]
 mypy_path = ["tests", "tests/e2e"]
 
 [[tool.mypy.overrides]]
