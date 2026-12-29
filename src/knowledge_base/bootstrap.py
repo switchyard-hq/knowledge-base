@@ -1,4 +1,4 @@
-"""Builds everything from the settings and runs one of the two processes."""
+"""Builds everything from the settings and runs one of the two processes, or the one-off check of all files."""
 
 import logging
 from collections.abc import Iterator
@@ -37,7 +37,7 @@ from knowledge_base.infra.rest import add_metrics, create_app
 from knowledge_base.infra.rest_admin import add_admin_routes
 from knowledge_base.infra.s3_bucket import S3Bucket
 from knowledge_base.infra.sqs_worker import SqsQueue, SqsWorker
-from knowledge_base.ingestion.files import ManageFiles
+from knowledge_base.ingestion.files import ManageFiles, check_all
 from knowledge_base.ingestion.ingest import Ingest
 from knowledge_base.protection.filter import Filter
 
@@ -49,8 +49,6 @@ _QUICK = BotoConfig(connect_timeout=2, read_timeout=2, retries={"total_max_attem
 @contextmanager
 def _storage(config: Config, embedder: Embedder) -> Iterator[tuple[PostgresRegister, QdrantIndex]]:
     """Open the register and the index, ready to use."""
-    dsn = read_secret(config.database.dsn_env)
-    migrate(dsn)
     qdrant = QdrantClient(
         url=config.qdrant.url,
         api_key=read_secret(config.qdrant.api_key_env),
@@ -58,11 +56,19 @@ def _storage(config: Config, embedder: Embedder) -> Iterator[tuple[PostgresRegis
     )
     index = QdrantIndex(qdrant, config.qdrant.collection, embedder, config.qdrant.minimum_score)
     index.prepare()
-    with ConnectionPool(dsn, min_size=1, max_size=config.database.max_connections, open=True) as pool:
+    with _register(config) as register:
         try:
-            yield PostgresRegister(pool), index
+            yield register, index
         finally:
             qdrant.close()
+
+
+@contextmanager
+def _register(config: Config) -> Iterator[PostgresRegister]:
+    dsn = read_secret(config.database.dsn_env)
+    migrate(dsn)
+    with ConnectionPool(dsn, min_size=1, max_size=config.database.max_connections, open=True) as pool:
+        yield PostgresRegister(pool)
 
 
 def run_api(config: Config, stop: Event) -> None:
@@ -140,3 +146,12 @@ def run_worker(config: Config, stop: Event) -> None:
             metrics.server_close()
             metrics_thread.join()
         _LOG.info("worker stopped")
+
+
+def run_check_all(config: Config) -> None:
+    """Have the workers process every file from the start, and return once they are told."""
+    session = boto3.Session(region_name=config.aws.region)
+    bucket = S3Bucket(session.client("s3", endpoint_url=config.aws.endpoint_url), config.aws.bucket)
+    queue = SqsQueue(session.client("sqs", endpoint_url=config.aws.endpoint_url), config.aws.queue_url)
+    with _register(config) as register:
+        _LOG.info("all files to be checked again", extra={"files": check_all(bucket, register, queue)})

@@ -144,6 +144,17 @@ class PostgresRegister:
             raise UnavailableError from err
         return row[0] if row else None
 
+    def reopen_all(self) -> Sequence[str]:
+        """Mark every file as not processed yet and return their keys; what is live stays live."""
+        with self._pool.connection() as connection:
+            rows = connection.execute(
+                """
+                UPDATE documents SET status = 'processing', status_reason = NULL, updated_at = now()
+                RETURNING object_key
+                """
+            ).fetchall()
+        return [row[0] for row in rows]
+
     def live_versions(self, document_ids: Collection[UUID]) -> set[UUID]:
         """Return the live versions of these documents (pk_documents)."""
         try:

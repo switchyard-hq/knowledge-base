@@ -5,6 +5,8 @@
 #   docker run knowledge-base api      answers questions
 #   docker run knowledge-base worker   processes uploaded files
 #
+# and one job: check-all has every file processed again.
+#
 # The search model is inside, so nothing is downloaded when it
 # runs and file text never leaves the machine to be indexed.
 
