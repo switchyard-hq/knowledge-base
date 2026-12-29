@@ -38,6 +38,8 @@ The canonical contracts live in the umbrella repo's [`contracts/`](https://githu
 | Says when it doesn't know | "I can't find this in the documents"; if the search finds nothing, no model is called | `test_what_is_not_in_the_documents_costs_no_model_call` |
 | Shows admins every file | Its state and why it is refused; any file can be checked again | `tests/e2e/test_files.py` |
 | Follows edits and deletions | Old text stops being found | `test_an_edit_and_a_deletion_take_the_old_text_out` |
+| Rebuilds itself from the bucket | One command restores lost passages and records | `test_checking_all_files_restores_everything_from_the_bucket` |
+| Answers while files are processed | No question fails | `test_no_question_fails_while_files_are_processed` |
 
 ### Folders
 
@@ -90,6 +92,7 @@ The same check runs on a file before it is saved, on the question, on the passag
 | `GET /admin/v1/knowledge/files` | admin token | list files by key, 50 at a time; `status`, `limit` and `after` (the last answer's `next_after`) narrow it |
 | `POST /admin/v1/knowledge/files/{id}/check-again` | admin token | process a file from the start: after a failure, a change of the rules, or to rebuild Qdrant |
 | `GET /health`, `GET /ready` | none | liveness; readiness (keys loaded, PostgreSQL and Qdrant answer) |
+| `GET /metrics` | none | Prometheus metrics; keep it inside the network |
 | `GET /openapi.json`, `GET /docs` | none | the spec, generated from code, and Swagger UI |
 
 `api/openapi/knowledge-base.json` is a copy of the spec, which the admin console generates its types from. After changing a route, run `make docs`; CI fails if the copy is out of date.
@@ -110,12 +113,53 @@ Errors have OpenAI's shape. The gateway's own errors, such as 429 `budget_exceed
 
 | Down | Effect |
 |---|---|
-| Qdrant or PostgreSQL | questions get 503; files wait in SQS |
+| Qdrant or PostgreSQL | questions get 503; files are tried again, then fail (below) |
 | llm-gateway | questions get 503, but for those nothing is found for |
 | team-manager | the last known keys stay valid |
 | S3 or SQS | new files wait; questions still work |
 
-A message that fails comes back after `aws.hold_seconds`. Give the queue a redrive policy, so that a file that always fails ends in a failed-message queue instead of being tried forever. Its state is then `failed`; once the cause is gone, have it checked again through the admin API.
+A message that fails comes back after `aws.hold_seconds`. Give the queue a redrive policy, so that a file that always fails ends in a failed-message queue instead of being tried forever. With 5 tries, 60 seconds apart, an outage of more than about 5 minutes sends files there too. Once the cause is gone, have them checked again: one at a time through the admin API, or all of them with `check-all`.
+
+### Backup and rebuild
+
+**The bucket is the only thing to back up.** Turn on its versioning. The passages and the file records are made from it:
+
+```sh
+python -m knowledge_base check-all   # in the worker's container
+```
+
+It has the workers process every file from the start, those in the bucket and those only recorded, and returns once they are told. It is safe to repeat, and files stay searchable meanwhile. Use it after losing Qdrant, after a long outage, or after a change of the sensitive-data rules. **After losing PostgreSQL**, delete the collection in Qdrant first and restart both processes: without its record, a file's old text would never be removed.
+
+## Metrics
+
+The `api` serves `/metrics` on `server.port`, the `worker` on `worker.metrics_port`. All names start with `switchyard_`; none holds a team, a file name or a question.
+
+| Metric | From | Tells |
+|---|---|---|
+| `knowledge_queue_messages{state}` | api | messages `waiting`, `in_work` (or waiting for another try) and `failed` for good; the api reports them, so a dead worker is noticed |
+| `knowledge_queue_up` | api | 0 if SQS cannot be asked |
+| `knowledge_files{status}` | api | files, by status |
+| `knowledge_questions_total{result}` | api | `answered`, or `nothing`: none found, or the answer withheld |
+| `knowledge_search_duration_seconds`, `knowledge_model_duration_seconds` | api | where a question's time goes |
+| `policy_snapshot_age_seconds` | api | how old the known keys are |
+| `http_requests_total{route,method,status}`, `http_request_duration_seconds`, `inflight_requests` | api | as in every Switchyard service |
+| `knowledge_file_duration_seconds{result}` | worker | files done and how long each took: `ready`, `refused`, `deleted`, `failed` |
+
+The dashboard, the alerts and their runbooks are in the umbrella repo.
+
+## Load test
+
+`make test-load` runs `api` and `worker` as separate processes, sends questions on a fixed schedule, first alone and then while new files keep coming, and fails if any question does. The model is a stand-in that answers at once, so the times are this service's own. On a laptop with 8 threads that also ran the stores and the load generator, on 2026-12-29:
+
+| Questions a second | Load | Answered | p50 | p95 | p99 |
+|---|---|---|---|---|---|
+| 10 | questions alone | 250 of 250 | 72 ms | 116 ms | 216 ms |
+| 10 | with 117 files a minute processed | 250 of 250 | 103 ms | 197 ms | 256 ms |
+| 20 | questions alone | 200 of 200 | 80 ms | 272 ms | 568 ms |
+| 20 | with 101 files a minute processed | 200 of 200 | 139 ms | 253 ms | 324 ms |
+| 40 | questions alone | 400 of 400 | 2.3 s | 3.7 s | 3.8 s |
+
+So one `api` keeps up with 20 questions a second here, not with 40: add copies before that. The files are small, about 6 passages each. The runs are short, so read the p99 as a rough figure.
 
 ## Configuration
 
@@ -128,7 +172,7 @@ One file per profile, `resources/config/configuration-<profile>.yaml`, picked by
 | `SWITCHYARD_SERVICE_TOKEN` | the token the services share, 32+ characters (`team_manager.service_token_env`); `api` only |
 | `SWITCHYARD_ADMIN_TOKEN` | the admins' token, 32+ characters (`admin_api.admin_token_env`); `api` only |
 
-Both processes find their AWS credentials the standard way; in AWS, give them IAM roles instead of keys. The `api` needs `sqs:SendMessage` on the queue. The worker needs `s3:GetObject` and `s3:ListBucket` on the bucket, and `sqs:ReceiveMessage`, `sqs:DeleteMessage` and `sqs:ChangeMessageVisibility` on the queue.
+Both processes find their AWS credentials the standard way; in AWS, give them IAM roles instead of keys. The `api` needs `sqs:SendMessage` on the queue, and `sqs:GetQueueAttributes` on it and on the failed-message queue. The worker needs `s3:GetObject` and `s3:ListBucket` on the bucket, and `sqs:ReceiveMessage`, `sqs:DeleteMessage` and `sqs:ChangeMessageVisibility` on the queue; `check-all` also needs `sqs:SendMessage`.
 
 ## Development
 
@@ -138,6 +182,7 @@ Python 3.12, [uv](https://docs.astral.sh/uv/) and Docker (for the e2e tests and 
 make all       # install, lint, types, unit tests: everything a PR needs without Docker
 make test-e2e  # both processes over PostgreSQL, Qdrant and an S3 and SQS emulator
 make test-all  # both suites side by side
+make test-load # the load test, about a minute and a half
 make cover     # unit and e2e coverage merged; fails under 80%
 make docker    # the image, failing over its size budget
 ```
