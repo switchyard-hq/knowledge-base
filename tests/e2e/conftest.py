@@ -71,6 +71,12 @@ class System:
     def admin(self, method: str, path: str, *, token: str = ADMIN_TOKEN) -> httpx.Response:
         return self.http.request(method, f"/admin/v1/knowledge{path}", headers={"Authorization": f"Bearer {token}"})
 
+    def is_ready(self) -> bool:
+        try:
+            return self.http.get("/ready").is_success
+        except httpx.TransportError:
+            return False
+
     def stored(self) -> str:
         """Return everything Qdrant holds, as text."""
         points, _ = self.qdrant.scroll(self.config.qdrant.collection, limit=1000)
@@ -152,7 +158,8 @@ def _point_at(config: Config, qdrant: str, aws: str, queues: tuple[str, str], ne
 
 
 @pytest.fixture(scope="session")
-def system() -> Iterator[System]:
+def surroundings() -> Iterator[System]:
+    """Everything the service needs, without the service."""
     containers = _containers()
     try:
         with ThreadPoolExecutor() as pool:
@@ -178,13 +185,16 @@ def system() -> Iterator[System]:
                 set_up_logs(config.log.level)
             client = QdrantClient(url=config.qdrant.url, api_key=QDRANT_KEY)
             http = httpx.Client(base_url=f"http://127.0.0.1:{config.server.port}", timeout=PATIENCE_SECONDS)
-            yield from _run(System(config, http, neighbours, logs, dsn, s3, sqs, client, qdrant))
+            yield System(config, http, neighbours, logs, dsn, s3, sqs, client, qdrant)
     finally:
         for container in containers:
             container.stop()
 
 
-def _run(system: System) -> Iterator[System]:
+@pytest.fixture(scope="session")
+def system(surroundings: System) -> Iterator[System]:
+    """The service in this process, so that its coverage is measured."""
+    system = surroundings
     stop = Event()
     processes = [Thread(target=run, args=(system.config, stop)) for run in (run_api, run_worker)]
     for process in processes:
@@ -192,10 +202,7 @@ def _run(system: System) -> Iterator[System]:
 
     def ready() -> bool:
         assert all(process.is_alive() for process in processes), system.logs.getvalue()
-        try:
-            return system.http.get("/ready").is_success
-        except httpx.TransportError:
-            return False
+        return system.is_ready()
 
     try:
         system.eventually(ready, "ready")

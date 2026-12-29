@@ -10,11 +10,14 @@ UV    ?= uv
 # its libraries are most of it.
 IMAGE        ?= knowledge-base
 IMAGE_MAX_MB ?= 700
+# The load test's rate, in questions a second, and the length of each of its two parts.
+LOAD_RATE    ?= 10
+LOAD_SECONDS ?= 25
 # The canonical contracts this service's copies must match.
 CONTRACTS_URL ?= https://raw.githubusercontent.com/switchyard-hq/switchyard/main/contracts
 CONTRACTS      = http/team-manager-internal.v1.yaml
 
-.PHONY: help all install fmt lint docs check-contracts docker test test-e2e test-all cover clean
+.PHONY: help all install fmt lint docs check-contracts docker test test-e2e test-load test-all cover clean
 
 # ---- Everyday ---------------------------------------------------------------
 
@@ -64,7 +67,10 @@ test: ## Unit tests; coverage data in coverage/unit.
 
 test-e2e: ## End-to-end spec (needs Docker): the real service over PostgreSQL, Qdrant and an S3 and SQS emulator; coverage data in coverage/e2e.
 	@mkdir -p coverage
-	$(UV) run coverage run --data-file=coverage/e2e -m pytest tests/e2e
+	$(UV) run coverage run --data-file=coverage/e2e -m pytest -m "not load" tests/e2e
+
+test-load: ## Load test (needs Docker): LOAD_RATE questions a second for LOAD_SECONDS, alone and while files are processed.
+	LOAD_RATE=$(LOAD_RATE) LOAD_SECONDS=$(LOAD_SECONDS) $(UV) run pytest -m load --capture=no tests/e2e/test_load.py
 
 test-all: ## Both suites side by side.
 	$(MAKE) -j2 test test-e2e
