@@ -14,7 +14,7 @@ IMAGE_MAX_MB ?= 700
 CONTRACTS_URL ?= https://raw.githubusercontent.com/switchyard-hq/switchyard/main/contracts
 CONTRACTS      = http/team-manager-internal.v1.yaml
 
-.PHONY: help all install fmt lint check-contracts docker test test-e2e test-all cover clean
+.PHONY: help all install fmt lint docs check-contracts docker test test-e2e test-all cover clean
 
 # ---- Everyday ---------------------------------------------------------------
 
@@ -36,6 +36,9 @@ lint: ## Run every linter, the formatter's check and the type checker, tests inc
 	$(UV) run ruff format --check .
 	$(UV) run ruff check .
 	$(UV) run mypy
+
+docs: ## Generate api/openapi/knowledge-base.json from the routes.
+	$(UV) run python scripts/write_openapi.py
 
 check-contracts: ## Check resources/contracts matches the canonical contracts in the switchyard repo.
 	@for contract in $(CONTRACTS); do \

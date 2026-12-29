@@ -3,7 +3,7 @@
 import logging
 from collections.abc import Callable, Sequence
 from time import perf_counter
-from typing import Annotated, Protocol
+from typing import Annotated, Any, Protocol
 
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -76,6 +76,20 @@ class StatusBody(BaseModel):
     status: str
 
 
+class ErrorDetail(BaseModel):
+    """What went wrong, in OpenAI's words."""
+
+    message: str
+    type: str
+    code: str
+
+
+class ErrorBody(BaseModel):
+    """Every error's answer."""
+
+    error: ErrorDetail
+
+
 class _InvalidKeyError(Exception):
     """The request carries no valid team key."""
 
@@ -83,9 +97,13 @@ class _InvalidKeyError(Exception):
 _bearer = HTTPBearer(auto_error=False, description="a team's API key")
 
 
+# "default" also keeps FastAPI from describing a 422, which is never sent.
+_ERRORS: dict[int | str, dict[str, Any]] = {"default": {"model": ErrorBody, "description": "Any error"}}
+
+
 def create_app(answerer: Answerer, keys: Keys, default_model: str, checks: Sequence[Callable[[], None]]) -> FastAPI:
     """Return the API; checks raise UnavailableError while something it needs is down."""
-    app = FastAPI(title="Switchyard knowledge base", version="1", redoc_url=None)
+    app = FastAPI(title="Switchyard knowledge base", version="1", redoc_url=None, responses=_ERRORS)
     _add_error_handlers(app)
 
     def caller(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]) -> tuple[str, str]:
