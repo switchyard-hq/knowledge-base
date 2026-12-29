@@ -12,6 +12,7 @@ dependencies = [
     "httpx>=0.29.0",
     "mammoth>=1.13.1",
     "phonenumbers>=9.0.46",
+    "prometheus-client>=0.24",
     "psycopg[binary,pool]>=3.3.11",
     "pydantic>=2.14.4",
     "pypdf>=7.4.2",

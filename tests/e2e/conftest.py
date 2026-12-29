@@ -17,6 +17,7 @@ import psycopg
 import pytest
 from mypy_boto3_s3 import S3Client
 from mypy_boto3_sqs import SQSClient
+from mypy_boto3_sqs.literals import QueueAttributeNameType
 from neighbours import KEYS, SERVICE_TOKEN, Neighbours, run_neighbours
 from qdrant_client import QdrantClient
 from testcontainers.core.container import DockerContainer
@@ -110,9 +111,17 @@ def _url(container: DockerContainer, port: int) -> str:
     return f"http://{container.get_container_host_ip()}:{container.get_exposed_port(port)}"
 
 
-def _connect_bucket_to_queue(s3: S3Client, sqs: SQSClient, bucket: str) -> str:
-    queue_url = sqs.create_queue(QueueName="knowledge-files")["QueueUrl"]
-    arn = sqs.get_queue_attributes(QueueUrl=queue_url, AttributeNames=["QueueArn"])["Attributes"]["QueueArn"]
+def _create_queue(sqs: SQSClient, name: str, attributes: dict[QueueAttributeNameType, str]) -> tuple[str, str]:
+    """Create a queue and return its URL and ARN."""
+    url = sqs.create_queue(QueueName=name, Attributes=attributes)["QueueUrl"]
+    return url, sqs.get_queue_attributes(QueueUrl=url, AttributeNames=["QueueArn"])["Attributes"]["QueueArn"]
+
+
+def _connect_bucket_to_queue(s3: S3Client, sqs: SQSClient, bucket: str) -> tuple[str, str]:
+    """Return the URLs of the queue and of its failed-message queue."""
+    failed_url, failed_arn = _create_queue(sqs, "knowledge-files-failed", {})
+    redrive = json.dumps({"deadLetterTargetArn": failed_arn, "maxReceiveCount": "5"})
+    queue_url, arn = _create_queue(sqs, "knowledge-files", {"RedrivePolicy": redrive})
     s3.create_bucket(Bucket=bucket)
     s3.put_bucket_notification_configuration(
         Bucket=bucket,
@@ -126,14 +135,16 @@ def _connect_bucket_to_queue(s3: S3Client, sqs: SQSClient, bucket: str) -> str:
             ]
         },
     )
-    return queue_url
+    return queue_url, failed_url
 
 
-def _point_at(config: Config, qdrant: str, aws: str, queue: str, neighbours: str) -> Config:
+def _point_at(config: Config, qdrant: str, aws: str, queues: tuple[str, str], neighbours: str) -> Config:
     return config.model_copy(
         update={
             "qdrant": config.qdrant.model_copy(update={"url": qdrant}),
-            "aws": config.aws.model_copy(update={"endpoint_url": aws, "queue_url": queue}),
+            "aws": config.aws.model_copy(
+                update={"endpoint_url": aws, "queue_url": queues[0], "failed_queue_url": queues[1]}
+            ),
             "team_manager": config.team_manager.model_copy(update={"url": neighbours}),
             "llm_gateway": config.llm_gateway.model_copy(update={"url": neighbours}),
         }
@@ -159,9 +170,9 @@ def system() -> Iterator[System]:
         aws_url = _url(aws, 5000)
         s3 = boto3.client("s3", region_name=config.aws.region, endpoint_url=aws_url)
         sqs = boto3.client("sqs", region_name=config.aws.region, endpoint_url=aws_url)
-        queue_url = _connect_bucket_to_queue(s3, sqs, config.aws.bucket)
+        queues = _connect_bucket_to_queue(s3, sqs, config.aws.bucket)
         with run_neighbours() as neighbours:
-            config = _point_at(config, _url(qdrant, 6333), aws_url, queue_url, neighbours.url)
+            config = _point_at(config, _url(qdrant, 6333), aws_url, queues, neighbours.url)
             logs = io.StringIO()
             with redirect_stdout(logs):
                 set_up_logs(config.log.level)

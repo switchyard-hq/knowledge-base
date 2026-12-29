@@ -8,6 +8,8 @@ from threading import Event, Thread
 import boto3
 import httpx
 import uvicorn
+from botocore.config import Config as BotoConfig
+from prometheus_client import start_http_server
 from psycopg_pool import ConnectionPool
 from qdrant_client import QdrantClient
 
@@ -17,10 +19,21 @@ from knowledge_base.infra.embedding import Embedder
 from knowledge_base.infra.file_text import FileText
 from knowledge_base.infra.gateway_model import GatewayModel
 from knowledge_base.infra.key_directory import KeyDirectory
+from knowledge_base.infra.metrics import (
+    CountedAnswerer,
+    FileMetrics,
+    HttpMetrics,
+    QueueMetrics,
+    TimedModel,
+    TimedReconcile,
+    TimedSearch,
+    add_key_age,
+    new_registry,
+)
 from knowledge_base.infra.personal_data_detector import PersonalDataDetector
 from knowledge_base.infra.postgres_register import PostgresRegister, migrate
 from knowledge_base.infra.qdrant_index import QdrantIndex
-from knowledge_base.infra.rest import create_app
+from knowledge_base.infra.rest import add_metrics, create_app
 from knowledge_base.infra.rest_admin import add_admin_routes
 from knowledge_base.infra.s3_bucket import S3Bucket
 from knowledge_base.infra.sqs_worker import SqsQueue, SqsWorker
@@ -29,6 +42,8 @@ from knowledge_base.ingestion.ingest import Ingest
 from knowledge_base.protection.filter import Filter
 
 _LOG = logging.getLogger(__name__)
+# A queue that does not answer must not hold up a Prometheus scrape.
+_QUICK = BotoConfig(connect_timeout=2, read_timeout=2, retries={"total_max_attempts": 1})
 
 
 @contextmanager
@@ -64,11 +79,20 @@ def run_api(config: Config, stop: Event) -> None:
         keys = KeyDirectory(team_manager, config.team_manager.refresh_seconds)
         refresher = Thread(target=keys.run, args=(stop,))
         refresher.start()
-        answerer = AnswerQuestion(index, register, GatewayModel(gateway), sensitive)
+        registry = new_registry()
+        search, model = TimedSearch(index, registry), TimedModel(GatewayModel(gateway), registry)
+        answerer = CountedAnswerer(AnswerQuestion(search, register, model, sensitive), registry)
         sqs = boto3.client("sqs", region_name=config.aws.region, endpoint_url=config.aws.endpoint_url)
         files = ManageFiles(register, SqsQueue(sqs, config.aws.queue_url))
         app = create_app(answerer, keys, config.llm_gateway.default_model, [register.ping, index.ping])
         add_admin_routes(app, files, read_token(config.admin_api.admin_token_env))
+        add_metrics(app, HttpMetrics(registry), registry)
+        add_key_age(keys.age_seconds, registry)
+        registry.register(FileMetrics(register.count_files))
+        quick_sqs = boto3.client(
+            "sqs", region_name=config.aws.region, endpoint_url=config.aws.endpoint_url, config=_QUICK
+        )
+        registry.register(QueueMetrics(quick_sqs, config.aws.queue_url, config.aws.failed_queue_url))
         _serve(
             uvicorn.Config(
                 app,
@@ -105,6 +129,14 @@ def run_worker(config: Config, stop: Event) -> None:
     with _storage(config, embedder) as (register, index):
         ingest = Ingest(bucket, FileText(), register, index, sensitive, embedder.count_tokens)
         queue = session.client("sqs", endpoint_url=config.aws.endpoint_url)
+        registry = new_registry()
+        reconcile = TimedReconcile(ingest.reconcile, registry)
+        metrics, metrics_thread = start_http_server(config.worker.metrics_port, registry=registry)
         _LOG.info("worker started")
-        SqsWorker(queue, config.aws.queue_url, config.aws.hold_seconds, ingest.reconcile).run(stop)
+        try:
+            SqsWorker(queue, config.aws.queue_url, config.aws.hold_seconds, reconcile).run(stop)
+        finally:
+            metrics.shutdown()
+            metrics.server_close()
+            metrics_thread.join()
         _LOG.info("worker stopped")

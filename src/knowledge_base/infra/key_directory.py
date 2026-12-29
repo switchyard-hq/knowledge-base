@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
 from threading import Event
+from time import monotonic
 
 import httpx
 from pydantic import BaseModel
@@ -39,11 +40,16 @@ class KeyDirectory:
         self._client = client
         self._refresh_seconds = refresh_seconds
         self._holders: dict[str, _Holder] | None = None
+        self._read_at = 0.0
 
     @property
     def loaded(self) -> bool:
         """Whether a snapshot has ever been read."""
         return self._holders is not None
+
+    def age_seconds(self) -> float:
+        """Return how long ago the snapshot was read, 0 before the first one."""
+        return monotonic() - self._read_at if self.loaded else 0
 
     def team_of(self, key: str) -> str | None:
         """Return the slug of the key's team, None for an unknown or expired key."""
@@ -66,4 +72,5 @@ class KeyDirectory:
         """Replace the snapshot with the current one."""
         response = self._client.get("/internal/v1/key-snapshot").raise_for_status()
         snapshot = _Snapshot.model_validate_json(response.content)
+        self._read_at = monotonic()
         self._holders = {c.key_hash: _Holder(c.team.slug, c.expires_at) for c in snapshot.credentials}
