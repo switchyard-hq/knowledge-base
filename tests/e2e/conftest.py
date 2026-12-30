@@ -71,6 +71,11 @@ class System:
     def admin(self, method: str, path: str, *, token: str = ADMIN_TOKEN) -> httpx.Response:
         return self.http.request(method, f"/admin/v1/knowledge{path}", headers={"Authorization": f"Bearer {token}"})
 
+    def browse(self, method: str, path: str, session: str, *, site: str = "same-origin") -> httpx.Response:
+        """Call the admin API as the console does, signed in with session."""
+        headers = {"Cookie": f"switchyard_session={session}", "Sec-Fetch-Site": site}
+        return self.http.request(method, f"/admin/v1/knowledge{path}", headers=headers)
+
     def is_ready(self) -> bool:
         try:
             return self.http.get("/ready").is_success

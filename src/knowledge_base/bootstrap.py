@@ -15,6 +15,7 @@ from qdrant_client import QdrantClient
 
 from knowledge_base.answering.answer import AnswerQuestion
 from knowledge_base.config import Config, read_secret, read_token
+from knowledge_base.infra.console_sessions import ConsoleSessions
 from knowledge_base.infra.embedding import Embedder
 from knowledge_base.infra.file_text import FileText
 from knowledge_base.infra.gateway_model import GatewayModel
@@ -91,7 +92,7 @@ def run_api(config: Config, stop: Event) -> None:
         sqs = boto3.client("sqs", region_name=config.aws.region, endpoint_url=config.aws.endpoint_url)
         files = ManageFiles(register, SqsQueue(sqs, config.aws.queue_url))
         app = create_app(answerer, keys, config.llm_gateway.default_model, [register.ping, index.ping])
-        add_admin_routes(app, files, read_token(config.admin_api.admin_token_env))
+        add_admin_routes(app, files, read_token(config.admin_api.admin_token_env), ConsoleSessions(team_manager))
         add_metrics(app, HttpMetrics(registry), registry)
         add_key_age(keys.age_seconds, registry)
         registry.register(FileMetrics(register.count_files))
