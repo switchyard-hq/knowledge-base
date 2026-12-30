@@ -68,6 +68,14 @@ class System:
         body = {"question": question} | ({"model": model} if model else {})
         return self.http.post("/v1/knowledge/query", json=body, headers={"Authorization": f"Bearer {KEYS[team]}"})
 
+    def ask_as_service(
+        self, key_id: str, question: str, *, token: str = SERVICE_TOKEN, model: str | None = None
+    ) -> httpx.Response:
+        """Ask as another service does, for the team whose key has the ID."""
+        body = {"question": question, "model": model}
+        path = f"/internal/v1/keys/{key_id}/knowledge/query"
+        return self.http.post(path, json=body, headers={"Authorization": token and f"Bearer {token}"})
+
     def admin(self, method: str, path: str, *, token: str = ADMIN_TOKEN) -> httpx.Response:
         return self.http.request(method, f"/admin/v1/knowledge{path}", headers={"Authorization": f"Bearer {token}"})
 

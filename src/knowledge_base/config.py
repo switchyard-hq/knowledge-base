@@ -41,6 +41,12 @@ class AdminApi(_Settings):
     admin_token_env: str
 
 
+class InternalApi(_Settings):
+    """How Switchyard's services know each other: one token, shown to call and to be called."""
+
+    service_token_env: str
+
+
 class Database(_Settings):
     """The file register."""
 
@@ -73,7 +79,6 @@ class TeamManager(_Settings):
     """Which key belongs to which team."""
 
     url: str
-    service_token_env: str
     refresh_seconds: Seconds
     timeout_seconds: Seconds
 
@@ -105,6 +110,7 @@ class Config(_Settings):
     server: Server
     worker: Worker
     admin_api: AdminApi
+    internal_api: InternalApi
     database: Database
     qdrant: Qdrant
     aws: Aws

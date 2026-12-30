@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 from conftest import System
-from neighbours import BUDGET_ERROR, EXPIRED_KEY, KEYS
+from neighbours import BUDGET_ERROR, EXPIRED_KEY, EXPIRED_KEY_ID, KEY_IDS, KEYS, SERVICE_TOKEN
 from office_files import pdf, word
 
 LEAVE = "Every employee gets 90 days of paid parental leave."
@@ -37,8 +37,8 @@ def test_a_team_never_sees_another_teams_file(system: System) -> None:
     question = "When does the zebra campaign launch?"
     assert system.ask(question, team="ads").json()["found"]
     assert "zebra" not in system.ask(question, team="search").text
-    askers = {key for key, prompt in system.neighbours.prompts if "campaign launches" in prompt}
-    assert askers == {f"Bearer {KEYS['ads']}"}
+    askers = {key_id for key_id, prompt in system.neighbours.prompts if "campaign launches" in prompt}
+    assert askers == {KEY_IDS["ads"]}
 
 
 def test_a_planted_salary_reaches_nothing(system: System) -> None:
@@ -145,6 +145,38 @@ def test_only_a_valid_key_may_ask(system: System, key: str) -> None:
     headers = {"Authorization": f"Bearer {key}"} if key else {}
     response = system.http.post("/v1/knowledge/query", json={"question": ASK_LEAVE}, headers=headers)
     assert (response.status_code, response.json()["error"]["code"]) == (401, "invalid_api_key")
+
+
+def test_another_service_asks_for_a_team(system: System, leave_policy: str) -> None:
+    system.put("knowledge/teams/ads/giraffe.md", "The giraffe campaign launches in the autumn.")
+    question = "When does the giraffe campaign launch?"
+    assert "autumn" in system.ask_as_service(KEY_IDS["ads"], question).json()["answer"]
+    assert "giraffe" not in system.ask_as_service(KEY_IDS["search"], question).text
+    leave = system.ask_as_service(KEY_IDS["search"], ASK_LEAVE).json()
+    assert leave == system.ask(ASK_LEAVE).json()
+    assert leave["citations"][0]["document"] == leave_policy
+
+
+def test_another_service_gets_the_teams_refusals_too(system: System, leave_policy: str) -> None:
+    assert leave_policy
+    response = system.ask_as_service(KEY_IDS["search"], ASK_LEAVE, model="over-budget")
+    assert (response.status_code, response.json()) == (429, BUDGET_ERROR)
+
+
+@pytest.mark.parametrize(
+    ("key_id", "token", "refusal"),
+    [
+        (KEY_IDS["search"], KEYS["search"], (401, "invalid_service_token")),
+        (KEY_IDS["search"], "", (401, "invalid_service_token")),
+        (EXPIRED_KEY_ID, SERVICE_TOKEN, (403, "key_not_active")),
+        (str(uuid4()), SERVICE_TOKEN, (403, "key_not_active")),
+    ],
+)
+def test_only_a_service_may_ask_for_a_team_and_only_with_an_active_key(
+    system: System, key_id: str, token: str, refusal: tuple[int, str]
+) -> None:
+    response = system.ask_as_service(key_id, ASK_LEAVE, token=token)
+    assert (response.status_code, response.json()["error"]["code"]) == refusal
 
 
 @pytest.mark.parametrize("extra", [{"question": ""}, {"question": "x" * 2001}, {"team": "ads"}])

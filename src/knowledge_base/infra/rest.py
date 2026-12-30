@@ -4,6 +4,7 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from time import perf_counter
 from typing import Annotated, Any, Protocol
+from uuid import UUID
 
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -16,6 +17,7 @@ from starlette.exceptions import HTTPException
 from knowledge_base.answering.answer import Answer, Question
 from knowledge_base.answering.reply import MalformedReplyError
 from knowledge_base.infra.gateway_model import GatewayRefusedError
+from knowledge_base.infra.key_directory import Caller
 from knowledge_base.unavailable import UnavailableError
 
 _LOG = logging.getLogger(__name__)
@@ -38,8 +40,12 @@ class Keys(Protocol):
         """Whether keys can be told apart yet."""
         ...
 
-    def team_of(self, key: str) -> str | None:
-        """Return the key's team, None if the key is not valid."""
+    def caller_with(self, key: str) -> Caller | None:
+        """Return who holds the key, None if it is not valid."""
+        ...
+
+    def caller_by_id(self, key_id: UUID) -> Caller | None:
+        """Return who holds the key with this ID, None if it is not valid."""
         ...
 
 
@@ -119,27 +125,19 @@ def create_app(answerer: Answerer, keys: Keys, default_model: str, checks: Seque
     app = FastAPI(title="Switchyard knowledge base", version="1", redoc_url=None, responses=_ERRORS)
     _add_error_handlers(app)
 
-    def caller(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]) -> tuple[str, str]:
+    def key_holder(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]) -> Caller:
         if not keys.loaded:
             raise UnavailableError
-        key = credentials.credentials if credentials else ""
-        team = keys.team_of(key)
-        if team is None:
+        caller = keys.caller_with(credentials.credentials if credentials else "")
+        if caller is None:
             raise _InvalidKeyError
-        return team, key
+        return caller
 
     # Plain functions run in worker threads, so a slow search holds up nobody else.
     @app.post("/v1/knowledge/query")
-    def query(request: QueryRequest, team_and_key: Annotated[tuple[str, str], Depends(caller)]) -> QueryResponse:
+    def query(request: QueryRequest, caller: Annotated[Caller, Depends(key_holder)]) -> QueryResponse:
         """Answer a question from the team's files, with checked sources."""
-        started = perf_counter()
-        team, key = team_and_key
-        answer = answerer.answer(Question(team, key, request.question, request.model or default_model))
-        _LOG.info("question answered", extra={"found": answer.found, "duration_ms": _since(started)})
-        citations = [
-            CitationBody(id=c.id, document=c.document, section=c.section, quote=c.quote) for c in answer.citations
-        ]
-        return QueryResponse(answer=answer.text, found=answer.found, citations=citations)
+        return answer_for(answerer, caller, request, default_model)
 
     @app.get("/health")
     def health() -> StatusBody:
@@ -156,6 +154,15 @@ def create_app(answerer: Answerer, keys: Keys, default_model: str, checks: Seque
         return StatusBody(status="ready")
 
     return app
+
+
+def answer_for(answerer: Answerer, caller: Caller, request: QueryRequest, default_model: str) -> QueryResponse:
+    """Answer the caller's question."""
+    started = perf_counter()
+    answer = answerer.answer(Question(caller.team, caller.key_id, request.question, request.model or default_model))
+    _LOG.info("question answered", extra={"found": answer.found, "duration_ms": _since(started)})
+    citations = [CitationBody(id=c.id, document=c.document, section=c.section, quote=c.quote) for c in answer.citations]
+    return QueryResponse(answer=answer.text, found=answer.found, citations=citations)
 
 
 def add_metrics(app: FastAPI, observer: RequestObserver, registry: CollectorRegistry) -> None:
@@ -183,7 +190,10 @@ def _since(started: float) -> int:
     return round((perf_counter() - started) * 1000)
 
 
-def _error(status: int, message: str, kind: str, code: str, headers: dict[str, str] | None = None) -> JSONResponse:
+def error_answer(
+    status: int, message: str, kind: str, code: str, headers: dict[str, str] | None = None
+) -> JSONResponse:
+    """Return an error in OpenAI's shape."""
     return JSONResponse({"error": {"message": message, "type": kind, "code": code}}, status, headers)
 
 
@@ -193,17 +203,17 @@ def _add_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(RequestValidationError)
     def invalid(_: Request, error: RequestValidationError) -> Response:
         fields = sorted({".".join(str(part) for part in e["loc"][1:]) or "body" for e in error.errors()})
-        return _error(400, f"invalid: {', '.join(fields)}", "invalid_request_error", "invalid_request")
+        return error_answer(400, f"invalid: {', '.join(fields)}", "invalid_request_error", "invalid_request")
 
     @app.exception_handler(_InvalidKeyError)
     def invalid_key(_: Request, __: _InvalidKeyError) -> Response:
         headers = {"WWW-Authenticate": "Bearer"}
-        return _error(401, "a valid API key is required", "invalid_request_error", "invalid_api_key", headers)
+        return error_answer(401, "a valid API key is required", "invalid_request_error", "invalid_api_key", headers)
 
     @app.exception_handler(HTTPException)
     def http(_: Request, error: HTTPException) -> Response:
         code = "not_found" if error.status_code == 404 else "invalid_request"  # noqa: PLR2004 - HTTP's own number
-        return _error(error.status_code, str(error.detail), "invalid_request_error", code)
+        return error_answer(error.status_code, str(error.detail), "invalid_request_error", code)
 
     @app.exception_handler(GatewayRefusedError)
     def refused(_: Request, error: GatewayRefusedError) -> Response:
@@ -212,14 +222,14 @@ def _add_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(MalformedReplyError)
     def malformed(_: Request, __: MalformedReplyError) -> Response:
-        return _error(502, "the model did not answer in the expected form", "upstream_error", "upstream_error")
+        return error_answer(502, "the model did not answer in the expected form", "upstream_error", "upstream_error")
 
     @app.exception_handler(UnavailableError)
     def unavailable(_: Request, error: UnavailableError) -> Response:
         _LOG.warning("dependency unavailable", exc_info=error)
         headers = {"Retry-After": _RETRY_AFTER_SECONDS}
-        return _error(503, "the knowledge base is not available now", "server_error", "not_ready", headers)
+        return error_answer(503, "the knowledge base is not available now", "server_error", "not_ready", headers)
 
     @app.exception_handler(Exception)
     def unexpected(_: Request, __: Exception) -> Response:
-        return _error(500, "internal error", "server_error", "internal_error")
+        return error_answer(500, "internal error", "server_error", "internal_error")

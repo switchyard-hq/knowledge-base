@@ -36,6 +36,7 @@ from knowledge_base.infra.postgres_register import PostgresRegister, migrate
 from knowledge_base.infra.qdrant_index import QdrantIndex
 from knowledge_base.infra.rest import add_metrics, create_app
 from knowledge_base.infra.rest_admin import add_admin_routes
+from knowledge_base.infra.rest_internal import add_internal_routes
 from knowledge_base.infra.s3_bucket import S3Bucket
 from knowledge_base.infra.sqs_worker import SqsQueue, SqsWorker
 from knowledge_base.ingestion.files import ManageFiles, check_all
@@ -76,12 +77,14 @@ def run_api(config: Config, stop: Event) -> None:
     """Answer questions until stop is set, then finish those in hand."""
     embedder = Embedder(config.embedding.cache_dir)
     sensitive = Filter(PersonalDataDetector(config.protection.company_email_domains))
+    service_token = read_token(config.internal_api.service_token_env)
+    as_service = {"Authorization": f"Bearer {service_token}"}
     team_manager = httpx.Client(
-        base_url=config.team_manager.url,
-        headers={"Authorization": f"Bearer {read_token(config.team_manager.service_token_env)}"},
-        timeout=config.team_manager.timeout_seconds,
+        base_url=config.team_manager.url, headers=as_service, timeout=config.team_manager.timeout_seconds
     )
-    gateway = httpx.Client(base_url=config.llm_gateway.url, timeout=config.llm_gateway.timeout_seconds)
+    gateway = httpx.Client(
+        base_url=config.llm_gateway.url, headers=as_service, timeout=config.llm_gateway.timeout_seconds
+    )
     with team_manager, gateway, _storage(config, embedder) as (register, index):
         keys = KeyDirectory(team_manager, config.team_manager.refresh_seconds)
         refresher = Thread(target=keys.run, args=(stop,))
@@ -93,6 +96,7 @@ def run_api(config: Config, stop: Event) -> None:
         files = ManageFiles(register, SqsQueue(sqs, config.aws.queue_url))
         app = create_app(answerer, keys, config.llm_gateway.default_model, [register.ping, index.ping])
         add_admin_routes(app, files, read_token(config.admin_api.admin_token_env), ConsoleSessions(team_manager))
+        add_internal_routes(app, answerer, keys, config.llm_gateway.default_model, service_token)
         add_metrics(app, HttpMetrics(registry), registry)
         add_key_age(keys.age_seconds, registry)
         registry.register(FileMetrics(register.count_files))

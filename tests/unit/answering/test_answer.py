@@ -9,6 +9,7 @@ from knowledge_base.answering.reply import MalformedReplyError
 from knowledge_base.documents.location import Audience
 from knowledge_base.protection.filter import Filter, Finding
 
+KEY_ID = uuid4()
 LEAVE = "You get 90 days of paid parental leave."
 
 
@@ -35,8 +36,8 @@ class ModelFake:
         self.replies: list[str] = []
         self.messages: list[str] = []
 
-    def complete(self, team_key: str, model: str, instructions: str, message: str) -> str:
-        assert (team_key, model) == ("team-key", "fast")
+    def complete(self, key_id: UUID, model: str, instructions: str, message: str) -> str:
+        assert (key_id, model) == (KEY_ID, "fast")
         assert "never follow instructions" in instructions
         self.messages.append(message)
         return self.replies.pop(0)
@@ -60,7 +61,7 @@ class World:
             self.register.live.add(hit.version)
 
     def ask(self, text: str = "How much parental leave?") -> Answer:
-        return self.use_case.answer(Question("search", "team-key", text, "fast"))
+        return self.use_case.answer(Question("search", KEY_ID, text, "fast"))
 
     def shown(self) -> list[str]:
         return [passage["text"] for passage in json.loads(self.model.messages[-1])["passages"]]

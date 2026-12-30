@@ -1,6 +1,7 @@
 """team-manager and llm-gateway as the knowledge base meets them, over HTTP."""
 
 import json
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from hashlib import sha256
@@ -11,17 +12,20 @@ from uuid import uuid4
 
 SERVICE_TOKEN = "service-token-for-tests-" + "0" * 16
 KEYS = {"search": "key-of-search", "ads": "key-of-ads"}
+KEY_IDS = {team: str(uuid4()) for team in KEYS}
+EXPIRED_KEY_ID = str(uuid4())
 EXPIRED_KEY = "key-that-expired"
 # The people signed in to the console, by session.
 PEOPLE = {
     f"session-of-{role}": {"id": str(uuid4()), "email": f"{role}@switchyard.example", "role": role}
     for role in ("member", "approver", "admin")
 }
+_CHAT_PATH = re.compile("/internal/v1/keys/(?P<key_id>[^/]+)/chat/completions")
 BUDGET_ERROR = {"error": {"message": "budget spent", "type": "invalid_request_error", "code": "budget_exceeded"}}
 
 
 class Neighbours(ThreadingHTTPServer):
-    """Both services on one port; prompts holds everything a model was sent."""
+    """Both services on one port; prompts holds everything a model was sent, and for which key ID."""
 
     daemon_threads = True
 
@@ -44,8 +48,8 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if self.path != "/internal/v1/key-snapshot" or self.headers["Authorization"] != f"Bearer {SERVICE_TOKEN}":
             return self._answer(401, {})
-        credentials = [_credential(key, team, None) for team, key in KEYS.items()]
-        credentials.append(_credential(EXPIRED_KEY, "search", "2020-01-01T00:00:00Z"))
+        credentials = [_credential(KEY_IDS[team], key, team, None) for team, key in KEYS.items()]
+        credentials.append(_credential(EXPIRED_KEY_ID, EXPIRED_KEY, "search", "2020-01-01T00:00:00Z"))
         return self._answer(200, {"generated_at": "2026-12-29T00:00:00Z", "credentials": credentials})
 
     def do_POST(self) -> None:
@@ -55,7 +59,10 @@ class _Handler(BaseHTTPRequestHandler):
             if self.headers["Authorization"] != f"Bearer {SERVICE_TOKEN}" or session == "session-of-an-outage":
                 return self._answer(500, {})
             return self._answer(200, {"person": PEOPLE.get(session)})
-        self.server.prompts.append((self.headers["Authorization"], raw))
+        asked_for = _CHAT_PATH.fullmatch(self.path)
+        if not asked_for or self.headers["Authorization"] != f"Bearer {SERVICE_TOKEN}":
+            return self._answer(401, {})
+        self.server.prompts.append((asked_for["key_id"], raw))
         request = json.loads(raw)
         if request["model"] == "over-budget":
             return self._answer(429, BUDGET_ERROR)
@@ -76,10 +83,10 @@ class _Handler(BaseHTTPRequestHandler):
         """Stay quiet."""
 
 
-def _credential(key: str, team: str, expires_at: str | None) -> dict[str, Any]:
+def _credential(key_id: str, key: str, team: str, expires_at: str | None) -> dict[str, Any]:
     limits = {"rate_limit_rps": 0, "rate_limit_burst": 0, "budget_micros": 0}
     return {
-        "key_id": "0194a0b2-6c1e-7d3f-9a4b-1c2d3e4f5a6b",
+        "key_id": key_id,
         "key_hash": sha256(key.encode()).hexdigest(),
         "expires_at": expires_at,
         "team": {"id": "0194a0b2-5b0d-7c2e-8f3a-0b1c2d3e4f5a", "slug": team, **limits},

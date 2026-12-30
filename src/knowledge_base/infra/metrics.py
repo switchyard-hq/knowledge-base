@@ -16,6 +16,7 @@ from knowledge_base.unavailable import UnavailableError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+    from uuid import UUID
 
     # Only installed for development.
     from mypy_boto3_sqs import SQSClient
@@ -123,10 +124,10 @@ class TimedModel:
             registry=registry,
         )
 
-    def complete(self, team_key: str, model: str, instructions: str, message: str) -> str:
+    def complete(self, key_id: UUID, model: str, instructions: str, message: str) -> str:
         """Return the model's reply."""
         with self._duration.time():
-            return self._model.complete(team_key, model, instructions, message)
+            return self._model.complete(key_id, model, instructions, message)
 
 
 class TimedReconcile:
