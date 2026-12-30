@@ -22,7 +22,7 @@ One image runs as two processes, `api` and `worker`, so processing files never s
 |---|---|
 | `http/team-manager-internal.v1.yaml` | calls, to know which team a key belongs to and who is signed in to the console |
 | `http/llm-gateway-internal.v1.yaml` | calls, naming the asking team's key by its ID, so the team's budget, rate limit and usage records apply; the key itself is never passed on |
-| `http/knowledge-base-internal.v1.yaml` | serves, for other services that ask for a team |
+| `http/knowledge-base-internal.v1.yaml` | serves, for other services that ask for a team or have a text checked |
 
 The canonical contracts live in the umbrella repo's [`contracts/`](https://github.com/switchyard-hq/switchyard/tree/main/contracts); `resources/contracts/` holds this service's copy, and CI fails if it drifts (`make check-contracts`).
 
@@ -37,6 +37,7 @@ The canonical contracts live in the umbrella repo's [`contracts/`](https://githu
 | Refuses payroll files | A table with a pay column, or a file that is mostly sensitive, is not kept at all | `test_a_payroll_file_is_refused_whole` |
 | Checks every source | A citation counts only if its quote stands in a passage the model was shown; with none left there is no answer | `test_an_invented_source_or_a_leaked_salary_is_withheld` |
 | Answers other services | A service that works for a team, such as an agent run, asks with the service token and the ID of the team's key; the same rules apply | `test_another_service_asks_for_a_team`, `test_only_a_service_may_ask_for_a_team_and_only_with_an_active_key` |
+| Checks text for other services | A service about to store a text or send it to a model by itself learns which kinds of sensitive data it holds, never the data | `test_another_service_learns_what_a_text_gives_away` |
 | Says when it doesn't know | "I can't find this in the documents"; if the search finds nothing, no model is called | `test_what_is_not_in_the_documents_costs_no_model_call` |
 | Shows people signed in every file | Its state and why it is refused; an admin can have any file checked again, and the log says who did | `tests/e2e/test_files.py` |
 | Follows edits and deletions | Old text stops being found | `test_an_edit_and_a_deletion_take_the_old_text_out` |
@@ -92,6 +93,7 @@ The same check runs on a file before it is saved, on the question, on the passag
 |---|---|---|
 | `POST /v1/knowledge/query` | team key | answer `{"question": "...", "model": "smart"}`; `model` is optional |
 | `POST /internal/v1/keys/{key_id}/knowledge/query` | service token | the same, for the team of that key; never routed by the edge |
+| `POST /internal/v1/text-check` | service token | say which kinds of sensitive data `{"text": "..."}` holds; the text is neither stored nor logged |
 | `GET /admin/v1/knowledge/files` | signed in | list files by key, 50 at a time; `status`, `limit` and `after` (the last answer's `next_after`) narrow it |
 | `POST /admin/v1/knowledge/files/{id}/check-again` | admin | process a file from the start: after a failure, a change of the rules, or to rebuild Qdrant |
 | `GET /health`, `GET /ready` | none | liveness; readiness (keys loaded, PostgreSQL and Qdrant answer) |
@@ -174,7 +176,7 @@ One file per profile, `resources/config/configuration-<profile>.yaml`, picked by
 |---|---|
 | `DATABASE_URL` | the PostgreSQL address (`database.dsn_env`) |
 | `QDRANT_API_KEY` | Qdrant's key (`qdrant.api_key_env`) |
-| `SWITCHYARD_SERVICE_TOKEN` | the token the services share, 32+ characters (`team_manager.service_token_env`); `api` only |
+| `SWITCHYARD_SERVICE_TOKEN` | the token the services share, 32+ characters (`internal_api.service_token_env`); `api` only |
 | `SWITCHYARD_ADMIN_TOKEN` | the admins' token, 32+ characters (`admin_api.admin_token_env`); `api` only |
 
 Both processes find their AWS credentials the standard way; in AWS, give them IAM roles instead of keys. The `api` needs `sqs:SendMessage` on the queue, and `sqs:GetQueueAttributes` on it and on the failed-message queue. The worker needs `s3:GetObject` and `s3:ListBucket` on the bucket, and `sqs:ReceiveMessage`, `sqs:DeleteMessage` and `sqs:ChangeMessageVisibility` on the queue; `check-all` also needs `sqs:SendMessage`.

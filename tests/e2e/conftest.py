@@ -76,6 +76,11 @@ class System:
         path = f"/internal/v1/keys/{key_id}/knowledge/query"
         return self.http.post(path, json=body, headers={"Authorization": token and f"Bearer {token}"})
 
+    def check_text(self, text: str, *, token: str = SERVICE_TOKEN) -> httpx.Response:
+        """Ask as another service does whether text is sensitive."""
+        headers = {"Authorization": token and f"Bearer {token}"}
+        return self.http.post("/internal/v1/text-check", json={"text": text}, headers=headers)
+
     def admin(self, method: str, path: str, *, token: str = ADMIN_TOKEN) -> httpx.Response:
         return self.http.request(method, f"/admin/v1/knowledge{path}", headers={"Authorization": f"Bearer {token}"})
 

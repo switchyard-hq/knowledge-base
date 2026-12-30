@@ -179,6 +179,35 @@ def test_only_a_service_may_ask_for_a_team_and_only_with_an_active_key(
     assert (response.status_code, response.json()["error"]["code"]) == refusal
 
 
+@pytest.mark.parametrize(
+    ("text", "kinds"),
+    [
+        ("Why do refunds take ten days?", []),
+        ("Omar Quill earns $987,650 a year.", ["pay"]),
+        ("Omar Quill earns $987,650 a year.\n\nCall him on +1 212 555 0187.", ["pay", "phone number"]),
+    ],
+)
+def test_another_service_learns_what_a_text_gives_away(system: System, text: str, kinds: list[str]) -> None:
+    response = system.check_text(text)
+    assert (response.status_code, response.json()) == (200, {"sensitive": kinds})
+    assert "987" not in system.logs.getvalue()
+
+
+@pytest.mark.parametrize("token", ["", KEYS["search"]])
+def test_only_a_service_may_have_a_text_checked(system: System, token: str) -> None:
+    response = system.check_text("Hello", token=token)
+    assert (response.status_code, response.json()["error"]["code"]) == (401, "invalid_service_token")
+
+
+@pytest.mark.parametrize("text", ["", "x" * 20_001])
+def test_a_text_to_check_has_a_length(system: System, text: str) -> None:
+    assert system.check_text(text).json()["error"] == {
+        "message": "invalid: text",
+        "type": "invalid_request_error",
+        "code": "invalid_request",
+    }
+
+
 @pytest.mark.parametrize("extra", [{"question": ""}, {"question": "x" * 2001}, {"team": "ads"}])
 def test_a_wrong_request_is_named_but_not_repeated(system: System, extra: dict[str, str]) -> None:
     body = {"question": "zanzibar?"} | extra

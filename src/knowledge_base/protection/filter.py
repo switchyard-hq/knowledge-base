@@ -88,7 +88,7 @@ class Filter:
 
     def check_name(self, name: str) -> None:
         """Raise RefusedFileError if a file's name, which answers cite, gives something away."""
-        if kinds := self._kinds(name) or self._kinds(_NAME_SEPARATORS.sub(" ", name)):
+        if kinds := self.kinds_in(name) or self.kinds_in(_NAME_SEPARATORS.sub(" ", name)):
             raise RefusedFileError(kinds)
 
     def clean_blocks(self, blocks: Sequence[Block]) -> CleanedBlocks:
@@ -116,15 +116,18 @@ class Filter:
 
     def clean_text(self, text: str) -> str:
         """Return a question without its sensitive sentences and values; empty if nothing is left."""
-        sentences = [s for s in _SENTENCE_END.split(normalise(text)) if _DROPS_THE_PARAGRAPH.isdisjoint(self._kinds(s))]
+        sentences = [
+            s for s in _SENTENCE_END.split(normalise(text)) if _DROPS_THE_PARAGRAPH.isdisjoint(self.kinds_in(s))
+        ]
         joined = " ".join(sentences)
         return _mask(joined, self._detector.find(joined))
 
     def is_sensitive(self, text: str) -> bool:
         """Report whether text holds anything that may not be sent or shown."""
-        return bool(self._kinds(text))
+        return bool(self.kinds_in(text))
 
-    def _kinds(self, text: str) -> list[Kind]:
+    def kinds_in(self, text: str) -> list[Kind]:
+        """Return the kinds of sensitive data text holds, judged as a whole."""
         plain = normalise(text)
         kinds = {finding.kind for finding in self._detector.find(plain)}
         if tells_pay(plain):
@@ -132,7 +135,7 @@ class Filter:
         return sorted(kinds, key=list(Kind).index)
 
     def _clean_section(self, section: Section) -> Section:
-        return tuple("[removed]" if self._kinds(title) else title for title in section)
+        return tuple("[removed]" if self.kinds_in(title) else title for title in section)
 
 
 def _mask(text: str, findings: Sequence[Finding]) -> str:

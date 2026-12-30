@@ -36,7 +36,7 @@ from knowledge_base.infra.postgres_register import PostgresRegister, migrate
 from knowledge_base.infra.qdrant_index import QdrantIndex
 from knowledge_base.infra.rest import add_metrics, create_app
 from knowledge_base.infra.rest_admin import add_admin_routes
-from knowledge_base.infra.rest_internal import add_internal_routes
+from knowledge_base.infra.rest_internal import add_internal_routes, add_text_check
 from knowledge_base.infra.s3_bucket import S3Bucket
 from knowledge_base.infra.sqs_worker import SqsQueue, SqsWorker
 from knowledge_base.ingestion.files import ManageFiles, check_all
@@ -97,6 +97,7 @@ def run_api(config: Config, stop: Event) -> None:
         app = create_app(answerer, keys, config.llm_gateway.default_model, [register.ping, index.ping])
         add_admin_routes(app, files, read_token(config.admin_api.admin_token_env), ConsoleSessions(team_manager))
         add_internal_routes(app, answerer, keys, config.llm_gateway.default_model, service_token)
+        add_text_check(app, sensitive.kinds_in, service_token)
         add_metrics(app, HttpMetrics(registry), registry)
         add_key_age(keys.age_seconds, registry)
         registry.register(FileMetrics(register.count_files))
