@@ -7,10 +7,16 @@ from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 from typing import Any
+from uuid import uuid4
 
 SERVICE_TOKEN = "service-token-for-tests-" + "0" * 16
 KEYS = {"search": "key-of-search", "ads": "key-of-ads"}
 EXPIRED_KEY = "key-that-expired"
+# The people signed in to the console, by session.
+PEOPLE = {
+    f"session-of-{role}": {"id": str(uuid4()), "email": f"{role}@switchyard.example", "role": role}
+    for role in ("member", "approver", "admin")
+}
 BUDGET_ERROR = {"error": {"message": "budget spent", "type": "invalid_request_error", "code": "budget_exceeded"}}
 
 
@@ -44,6 +50,11 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         raw = self.rfile.read(int(self.headers["Content-Length"])).decode()
+        if self.path == "/internal/v1/session-check":
+            session = json.loads(raw)["session"]
+            if self.headers["Authorization"] != f"Bearer {SERVICE_TOKEN}" or session == "session-of-an-outage":
+                return self._answer(500, {})
+            return self._answer(200, {"person": PEOPLE.get(session)})
         self.server.prompts.append((self.headers["Authorization"], raw))
         request = json.loads(raw)
         if request["model"] == "over-budget":

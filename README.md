@@ -20,7 +20,7 @@ One image runs as two processes, `api` and `worker`, so processing files never s
 
 | Contract | Role |
 |---|---|
-| `http/team-manager-internal.v1.yaml` | calls, to know which team a key belongs to |
+| `http/team-manager-internal.v1.yaml` | calls, to know which team a key belongs to and who is signed in to the console |
 | llm-gateway's `POST /v1/chat/completions` | calls, with the asking team's own key, so its budget, rate limit and usage records apply |
 
 The canonical contracts live in the umbrella repo's [`contracts/`](https://github.com/switchyard-hq/switchyard/tree/main/contracts); `resources/contracts/` holds this service's copy, and CI fails if it drifts (`make check-contracts`).
@@ -36,7 +36,7 @@ The canonical contracts live in the umbrella repo's [`contracts/`](https://githu
 | Refuses payroll files | A table with a pay column, or a file that is mostly sensitive, is not kept at all | `test_a_payroll_file_is_refused_whole` |
 | Checks every source | A citation counts only if its quote stands in a passage the model was shown; with none left there is no answer | `test_an_invented_source_or_a_leaked_salary_is_withheld` |
 | Says when it doesn't know | "I can't find this in the documents"; if the search finds nothing, no model is called | `test_what_is_not_in_the_documents_costs_no_model_call` |
-| Shows admins every file | Its state and why it is refused; any file can be checked again | `tests/e2e/test_files.py` |
+| Shows people signed in every file | Its state and why it is refused; an admin can have any file checked again, and the log says who did | `tests/e2e/test_files.py` |
 | Follows edits and deletions | Old text stops being found | `test_an_edit_and_a_deletion_take_the_old_text_out` |
 | Rebuilds itself from the bucket | One command restores lost passages and records | `test_checking_all_files_restores_everything_from_the_bucket` |
 | Answers while files are processed | No question fails | `test_no_question_fails_while_files_are_processed` |
@@ -89,11 +89,13 @@ The same check runs on a file before it is saved, on the question, on the passag
 | Route | Auth | Use |
 |---|---|---|
 | `POST /v1/knowledge/query` | team key | answer `{"question": "...", "model": "smart"}`; `model` is optional |
-| `GET /admin/v1/knowledge/files` | admin token | list files by key, 50 at a time; `status`, `limit` and `after` (the last answer's `next_after`) narrow it |
-| `POST /admin/v1/knowledge/files/{id}/check-again` | admin token | process a file from the start: after a failure, a change of the rules, or to rebuild Qdrant |
+| `GET /admin/v1/knowledge/files` | signed in | list files by key, 50 at a time; `status`, `limit` and `after` (the last answer's `next_after`) narrow it |
+| `POST /admin/v1/knowledge/files/{id}/check-again` | admin | process a file from the start: after a failure, a change of the rules, or to rebuild Qdrant |
 | `GET /health`, `GET /ready` | none | liveness; readiness (keys loaded, PostgreSQL and Qdrant answer) |
 | `GET /metrics` | none | Prometheus metrics; keep it inside the network |
 | `GET /openapi.json`, `GET /docs` | none | the spec, generated from code, and Swagger UI |
+
+*Signed in* is anyone's session cookie from the console; *admin* is that of an admin. The admin token (`Authorization: Bearer`) opens both. team-manager is asked who a session belongs to on every request, so signing out or removing a person counts at once.
 
 `api/openapi/knowledge-base.json` is a copy of the spec, which the admin console generates its types from. After changing a route, run `make docs`; CI fails if the copy is out of date.
 

@@ -464,7 +464,7 @@
       },
       "AdminToken": {
         "type": "http",
-        "description": "the admin token",
+        "description": "the admin token; the console sends its session cookie instead",
         "scheme": "bearer"
       }
     }

@@ -1,10 +1,12 @@
 """What admins see of the files, and can do about them."""
 
+import json
 from uuid import uuid4
 
 import psycopg
 import pytest
 from conftest import System
+from neighbours import PEOPLE
 from qdrant_client import models
 
 from knowledge_base.bootstrap import run_check_all
@@ -56,6 +58,30 @@ def test_files_are_for_admins_only(system: System, token: str) -> None:
         )
         assert (response.status_code, response.json()["error"]["code"]) == (401, "unauthorized")
     assert system.http.get("/admin/v1/knowledge/files").status_code == 401
+
+
+def test_everyone_signed_in_sees_the_files_but_only_an_admin_has_one_checked(system: System) -> None:
+    key = "knowledge/shared/roles.md"
+    system.put(key, "The roles are on the wall.")
+    after = "/files?after=knowledge/shared/roles&limit=1"
+    file_id = system.admin("GET", after).json()["files"][0]["id"]
+    check = f"/files/{file_id}/check-again"
+    for role in ("member", "approver"):
+        assert system.browse("GET", after, f"session-of-{role}").json()["files"][0]["key"] == key
+        refused = system.browse("POST", check, f"session-of-{role}")
+        assert (refused.status_code, refused.json()["error"]["code"]) == (403, "forbidden")
+    assert system.browse("POST", check, "session-of-admin", site="cross-site").status_code == 403
+    assert system.browse("POST", check, "session-of-admin").status_code == 202
+
+    lines = [json.loads(line) for line in system.logs.getvalue().splitlines()]
+    assert [line["by"] for line in lines if line.get("document_id") == file_id] == [PEOPLE["session-of-admin"]["id"]]
+    assert PEOPLE["session-of-admin"]["email"] not in system.logs.getvalue()
+
+
+def test_a_session_that_is_over_or_cannot_be_checked_opens_nothing(system: System) -> None:
+    for session, status, code in (("ended", 401, "unauthorized"), ("session-of-an-outage", 503, "not_ready")):
+        response = system.browse("GET", "/files", session)
+        assert (response.status_code, response.json()["error"]["code"]) == (status, code)
 
 
 def test_checking_all_files_restores_everything_from_the_bucket(system: System) -> None:
