@@ -15,7 +15,8 @@ LOAD_RATE    ?= 10
 LOAD_SECONDS ?= 25
 # The canonical contracts this service's copies must match.
 CONTRACTS_URL ?= https://raw.githubusercontent.com/switchyard-hq/switchyard/main/contracts
-CONTRACTS      = http/team-manager-internal.v1.yaml
+CONTRACTS      = http/team-manager-internal.v1.yaml http/llm-gateway-internal.v1.yaml \
+	http/knowledge-base-internal.v1.yaml
 
 .PHONY: help all install fmt lint docs check-contracts docker test test-e2e test-load test-all cover clean
 
