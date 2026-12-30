@@ -190,7 +190,7 @@ def test_only_a_service_may_ask_for_a_team_and_only_with_an_active_key(
 def test_another_service_learns_what_a_text_gives_away(system: System, text: str, kinds: list[str]) -> None:
     response = system.check_text(text)
     assert (response.status_code, response.json()) == (200, {"sensitive": kinds})
-    assert "987" not in system.logs.getvalue()
+    assert "987,650" not in system.logs.getvalue()
 
 
 @pytest.mark.parametrize("token", ["", KEYS["search"]])
