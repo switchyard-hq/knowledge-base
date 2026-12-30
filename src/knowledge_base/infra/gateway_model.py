@@ -1,4 +1,6 @@
-"""Asks language models through llm-gateway, as the team whose key is given."""
+"""Asks language models through llm-gateway, for the team whose key has the ID given."""
+
+from uuid import UUID
 
 import httpx
 
@@ -16,23 +18,23 @@ class GatewayRefusedError(Exception):
 
 
 class GatewayModel:
-    """Implements answering.answer.Model."""
+    """Implements answering.answer.Model; client sends the service token."""
 
     def __init__(self, client: httpx.Client) -> None:
         self._client = client
 
-    def complete(self, team_key: str, model: str, instructions: str, message: str) -> str:
+    def complete(self, key_id: UUID, model: str, instructions: str, message: str) -> str:
         """Return the model's reply."""
         request = {
             "model": model,
             "messages": [{"role": "system", "content": instructions}, {"role": "user", "content": message}],
         }
         try:
-            response = self._client.post(
-                "/v1/chat/completions", json=request, headers={"Authorization": f"Bearer {team_key}"}
-            )
+            response = self._client.post(f"/internal/v1/keys/{key_id}/chat/completions", json=request)
         except httpx.TransportError as err:
             raise UnavailableError from err
+        if response.status_code == httpx.codes.UNAUTHORIZED:  # the service token is wrong: not the caller's fault
+            raise UnavailableError
         if response.status_code != httpx.codes.OK:
             raise GatewayRefusedError(response.status_code, response.content, response.headers.get("Retry-After"))
         content = response.json()["choices"][0]["message"]["content"]

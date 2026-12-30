@@ -21,7 +21,8 @@ One image runs as two processes, `api` and `worker`, so processing files never s
 | Contract | Role |
 |---|---|
 | `http/team-manager-internal.v1.yaml` | calls, to know which team a key belongs to and who is signed in to the console |
-| llm-gateway's `POST /v1/chat/completions` | calls, with the asking team's own key, so its budget, rate limit and usage records apply |
+| `http/llm-gateway-internal.v1.yaml` | calls, naming the asking team's key by its ID, so the team's budget, rate limit and usage records apply; the key itself is never passed on |
+| `http/knowledge-base-internal.v1.yaml` | serves, for other services that ask for a team |
 
 The canonical contracts live in the umbrella repo's [`contracts/`](https://github.com/switchyard-hq/switchyard/tree/main/contracts); `resources/contracts/` holds this service's copy, and CI fails if it drifts (`make check-contracts`).
 
@@ -35,6 +36,7 @@ The canonical contracts live in the umbrella repo's [`contracts/`](https://githu
 | Keeps pay and personal data out | Of the search database, the model's prompt, the answer and the logs | `test_a_planted_salary_reaches_nothing` |
 | Refuses payroll files | A table with a pay column, or a file that is mostly sensitive, is not kept at all | `test_a_payroll_file_is_refused_whole` |
 | Checks every source | A citation counts only if its quote stands in a passage the model was shown; with none left there is no answer | `test_an_invented_source_or_a_leaked_salary_is_withheld` |
+| Answers other services | A service that works for a team, such as an agent run, asks with the service token and the ID of the team's key; the same rules apply | `test_another_service_asks_for_a_team`, `test_only_a_service_may_ask_for_a_team_and_only_with_an_active_key` |
 | Says when it doesn't know | "I can't find this in the documents"; if the search finds nothing, no model is called | `test_what_is_not_in_the_documents_costs_no_model_call` |
 | Shows people signed in every file | Its state and why it is refused; an admin can have any file checked again, and the log says who did | `tests/e2e/test_files.py` |
 | Follows edits and deletions | Old text stops being found | `test_an_edit_and_a_deletion_take_the_old_text_out` |
@@ -89,6 +91,7 @@ The same check runs on a file before it is saved, on the question, on the passag
 | Route | Auth | Use |
 |---|---|---|
 | `POST /v1/knowledge/query` | team key | answer `{"question": "...", "model": "smart"}`; `model` is optional |
+| `POST /internal/v1/keys/{key_id}/knowledge/query` | service token | the same, for the team of that key; never routed by the edge |
 | `GET /admin/v1/knowledge/files` | signed in | list files by key, 50 at a time; `status`, `limit` and `after` (the last answer's `next_after`) narrow it |
 | `POST /admin/v1/knowledge/files/{id}/check-again` | admin | process a file from the start: after a failure, a change of the rules, or to rebuild Qdrant |
 | `GET /health`, `GET /ready` | none | liveness; readiness (keys loaded, PostgreSQL and Qdrant answer) |

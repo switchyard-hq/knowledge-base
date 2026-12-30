@@ -10,6 +10,9 @@ worker:
   metrics_port: 18091
 admin_api:
   admin_token_env: SWITCHYARD_ADMIN_TOKEN
+internal_api:
+  # The token the Switchyard services share, to call each other.
+  service_token_env: SWITCHYARD_SERVICE_TOKEN
 database:
   dsn_env: DATABASE_URL
   max_connections: 5
@@ -28,7 +31,6 @@ aws:
   hold_seconds: 10
 team_manager:
   url: ""
-  service_token_env: SWITCHYARD_SERVICE_TOKEN
   refresh_seconds: 1
   timeout_seconds: 5
 llm_gateway:

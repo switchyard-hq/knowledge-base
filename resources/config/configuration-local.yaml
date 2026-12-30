@@ -13,6 +13,9 @@ worker:
 admin_api:
   # Lists files and has them checked again.
   admin_token_env: SWITCHYARD_ADMIN_TOKEN
+internal_api:
+  # The token the Switchyard services share, to call each other.
+  service_token_env: SWITCHYARD_SERVICE_TOKEN
 database:
   # PostgreSQL: each file's state and live version.
   dsn_env: DATABASE_URL
@@ -38,7 +41,6 @@ aws:
 team_manager:
   # Which key belongs to which team.
   url: http://team-manager:8080
-  service_token_env: SWITCHYARD_SERVICE_TOKEN
   # A revoked key works for at most this long.
   refresh_seconds: 10
   timeout_seconds: 5

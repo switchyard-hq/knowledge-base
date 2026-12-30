@@ -54,9 +54,9 @@ class LiveVersions(Protocol):
 
 
 class Model(Protocol):
-    """A language model, paid for by the team whose key is given."""
+    """A language model, paid for by the team whose key has the ID."""
 
-    def complete(self, team_key: str, model: str, instructions: str, message: str) -> str:
+    def complete(self, key_id: UUID, model: str, instructions: str, message: str) -> str:
         """Return the model's reply."""
         ...
 
@@ -66,7 +66,7 @@ class Question:
     """What a team asks; the team comes from the key, never from the request."""
 
     team: str
-    team_key: str
+    key_id: UUID
     text: str
     model: str
 
@@ -112,7 +112,7 @@ class AnswerQuestion:
     def _ask(self, question: Question, text: str, sources: Sequence[Source]) -> Reply | None:
         message = compose(text, sources)
         for attempt in range(1, _ATTEMPTS + 1):
-            raw = self._model.complete(question.team_key, question.model, INSTRUCTIONS, message)
+            raw = self._model.complete(question.key_id, question.model, INSTRUCTIONS, message)
             try:
                 return read_reply(raw, sources)
             except MalformedReplyError:

@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from threading import Event
 from time import monotonic
+from uuid import UUID
 
 import httpx
 from pydantic import BaseModel
@@ -18,6 +19,7 @@ class _Team(BaseModel):
 
 
 class _Credential(BaseModel):
+    key_id: UUID
     key_hash: str
     expires_at: datetime | None
     team: _Team
@@ -28,9 +30,23 @@ class _Snapshot(BaseModel):
 
 
 @dataclass(frozen=True, slots=True)
-class _Holder:
+class Caller:
+    """Who asks: a team, through one of its keys."""
+
     team: str
+    key_id: UUID
+
+
+@dataclass(frozen=True, slots=True)
+class _Holder:
+    caller: Caller
     expires_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class _Holders:
+    by_hash: dict[str, _Holder]
+    by_id: dict[UUID, _Holder]
 
 
 class KeyDirectory:
@@ -39,7 +55,7 @@ class KeyDirectory:
     def __init__(self, client: httpx.Client, refresh_seconds: float) -> None:
         self._client = client
         self._refresh_seconds = refresh_seconds
-        self._holders: dict[str, _Holder] | None = None
+        self._holders: _Holders | None = None
         self._read_at = 0.0
 
     @property
@@ -51,12 +67,13 @@ class KeyDirectory:
         """Return how long ago the snapshot was read, 0 before the first one."""
         return monotonic() - self._read_at if self.loaded else 0
 
-    def team_of(self, key: str) -> str | None:
-        """Return the slug of the key's team, None for an unknown or expired key."""
-        holder = (self._holders or {}).get(sha256(key.encode()).hexdigest())
-        if holder is None or (holder.expires_at and holder.expires_at <= datetime.now(UTC)):
-            return None
-        return holder.team
+    def caller_with(self, key: str) -> Caller | None:
+        """Return who holds the key, None for an unknown or expired one."""
+        return _active(self._holders.by_hash.get(sha256(key.encode()).hexdigest())) if self._holders else None
+
+    def caller_by_id(self, key_id: UUID) -> Caller | None:
+        """Return who holds the key with this ID; an ID is no secret, so only for services."""
+        return _active(self._holders.by_id.get(key_id)) if self._holders else None
 
     def run(self, stop: Event) -> None:
         """Refresh the snapshot until stop is set."""
@@ -73,4 +90,11 @@ class KeyDirectory:
         response = self._client.get("/internal/v1/key-snapshot").raise_for_status()
         snapshot = _Snapshot.model_validate_json(response.content)
         self._read_at = monotonic()
-        self._holders = {c.key_hash: _Holder(c.team.slug, c.expires_at) for c in snapshot.credentials}
+        holders = [(c, _Holder(Caller(c.team.slug, c.key_id), c.expires_at)) for c in snapshot.credentials]
+        self._holders = _Holders({c.key_hash: h for c, h in holders}, {c.key_id: h for c, h in holders})
+
+
+def _active(holder: _Holder | None) -> Caller | None:
+    if holder is None or (holder.expires_at and holder.expires_at <= datetime.now(UTC)):
+        return None
+    return holder.caller
