@@ -7,7 +7,7 @@ from time import perf_counter
 from typing import TYPE_CHECKING
 
 from botocore.exceptions import BotoCoreError, ClientError
-from prometheus_client import CollectorRegistry, Counter, Gauge, GCCollector, Histogram, ProcessCollector
+from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, ProcessCollector, disable_created_metrics
 from prometheus_client.core import GaugeMetricFamily
 from prometheus_client.registry import Collector
 
@@ -36,10 +36,11 @@ _FILE_BUCKETS = (0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 300, 900)
 
 
 def new_registry() -> CollectorRegistry:
-    """Return a registry holding the process's own memory, CPU and garbage collection."""
+    """Return a registry holding the process's own memory and CPU."""
+    # Else every counter has a second series, which nothing reads.
+    disable_created_metrics()  # type: ignore[no-untyped-call]
     registry = CollectorRegistry()
     ProcessCollector(registry=registry)
-    GCCollector(registry=registry)
     return registry
 
 
@@ -231,7 +232,7 @@ class FileMetrics(_ReadWhenAsked):
         try:
             counts = self._count_files()
         except UnavailableError:
-            _LOG.warning("files not counted")
+            _LOG.warning("files not counted", exc_info=True)
             return
         files = GaugeMetricFamily(f"{_OWN_PREFIX}files", "Files, by status.", labels=["status"])
         for status in Status:

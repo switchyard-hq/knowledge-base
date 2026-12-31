@@ -1,7 +1,7 @@
 """The HTTP API. Errors have OpenAI's shape, like the gateway's."""
 
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from time import perf_counter
 from typing import Annotated, Any, Protocol
 from uuid import UUID
@@ -191,7 +191,7 @@ def _since(started: float) -> int:
 
 
 def error_answer(
-    status: int, message: str, kind: str, code: str, headers: dict[str, str] | None = None
+    status: int, message: str, kind: str, code: str, headers: Mapping[str, str] | None = None
 ) -> JSONResponse:
     """Return an error in OpenAI's shape."""
     return JSONResponse({"error": {"message": message, "type": kind, "code": code}}, status, headers)
@@ -212,8 +212,8 @@ def _add_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(HTTPException)
     def http(_: Request, error: HTTPException) -> Response:
-        code = "not_found" if error.status_code == 404 else "invalid_request"  # noqa: PLR2004 - HTTP's own number
-        return error_answer(error.status_code, str(error.detail), "invalid_request_error", code)
+        code = {404: "not_found", 405: "method_not_allowed"}.get(error.status_code, "invalid_request")
+        return error_answer(error.status_code, str(error.detail), "invalid_request_error", code, error.headers)
 
     @app.exception_handler(GatewayRefusedError)
     def refused(_: Request, error: GatewayRefusedError) -> Response:
@@ -222,6 +222,7 @@ def _add_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(MalformedReplyError)
     def malformed(_: Request, __: MalformedReplyError) -> Response:
+        _LOG.warning("the model did not answer in the expected form")
         return error_answer(502, "the model did not answer in the expected form", "upstream_error", "upstream_error")
 
     @app.exception_handler(UnavailableError)

@@ -116,6 +116,7 @@ def test_a_model_that_cannot_keep_to_the_form_fails_after_two_tries(system: Syst
     response = system.ask(ASK_LEAVE, model="babbling")
     assert (response.status_code, response.json()["error"]["code"]) == (502, "upstream_error")
     assert len(system.neighbours.prompts_with("babbling")) == 2
+    assert "the model did not answer in the expected form" in system.logs.getvalue()
 
 
 def test_the_gateways_refusal_is_passed_on(system: System, leave_policy: str) -> None:
@@ -229,6 +230,9 @@ def test_health_and_unknown_routes(system: System) -> None:
     assert system.http.get("/health").json() == {"status": "ok"}
     response = system.http.get("/nowhere")
     assert (response.status_code, response.json()["error"]["code"]) == (404, "not_found")
+    response = system.http.delete("/health")
+    assert (response.status_code, response.json()["error"]["code"]) == (405, "method_not_allowed")
+    assert "GET" in response.headers["Allow"]
 
 
 def test_a_code_is_answered_from_its_own_passage(system: System) -> None:

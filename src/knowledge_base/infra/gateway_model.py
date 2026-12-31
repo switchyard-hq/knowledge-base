@@ -1,10 +1,13 @@
 """Asks language models through llm-gateway, for the team whose key has the ID given."""
 
+import logging
 from uuid import UUID
 
 import httpx
 
 from knowledge_base.unavailable import UnavailableError
+
+_LOG = logging.getLogger(__name__)
 
 
 class GatewayRefusedError(Exception):
@@ -33,7 +36,8 @@ class GatewayModel:
             response = self._client.post(f"/internal/v1/keys/{key_id}/chat/completions", json=request)
         except httpx.TransportError as err:
             raise UnavailableError from err
-        if response.status_code == httpx.codes.UNAUTHORIZED:  # the service token is wrong: not the caller's fault
+        if response.status_code == httpx.codes.UNAUTHORIZED:  # not the caller's fault
+            _LOG.error("the gateway refused the service token")
             raise UnavailableError
         if response.status_code != httpx.codes.OK:
             raise GatewayRefusedError(response.status_code, response.content, response.headers.get("Retry-After"))
