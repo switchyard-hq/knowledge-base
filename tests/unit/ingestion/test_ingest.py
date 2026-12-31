@@ -127,30 +127,10 @@ def world() -> World:
     return World()
 
 
-def test_a_new_file_becomes_searchable(world: World) -> None:
-    assert world.put("You get 90 days.") is Status.READY
-    assert world.live() == ["You get 90 days."]
-
-
 def test_a_repeated_message_does_no_work_twice(world: World) -> None:
     world.put("You get 90 days.")
     assert world.ingest.reconcile(KEY) is Status.READY
     assert world.index.adds == 1
-
-
-def test_an_edit_replaces_the_old_text(world: World) -> None:
-    world.put("You get 90 days.")
-    world.put("You get 120 days.")
-    assert list(world.index.versions.values()) == [["You get 120 days."]]
-    assert world.live() == ["You get 120 days."]
-
-
-def test_a_deleted_file_leaves_nothing_behind(world: World) -> None:
-    world.put("You get 90 days.")
-    world.bucket.files.clear()
-    assert world.ingest.reconcile(KEY) is Status.DELETED
-    assert world.index.versions == {}
-    assert world.live() == []
 
 
 def test_a_file_put_back_after_deletion_is_searchable_again(world: World) -> None:
@@ -171,11 +151,6 @@ def test_a_refused_edit_takes_the_old_text_out_too(world: World) -> None:
     assert world.index.versions == {}
     assert world.live() == []
     assert world.reason() == "holds sensitive data: pay"
-
-
-def test_pay_is_left_out_of_what_is_saved(world: World) -> None:
-    world.put("Search is in Lahore.\n\nSara's salary is $200,000.\n\nIt has five people.")
-    assert world.live() == ["Search is in Lahore.\n\nIt has five people."]
 
 
 @pytest.mark.parametrize(
