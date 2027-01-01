@@ -110,7 +110,7 @@ class System:
 
 
 def _containers() -> list[DockerContainer]:
-    # The images the umbrella repo's Compose files run.
+    # The images the switchyard-platform repo's Compose files run.
     postgres = (
         DockerContainer("postgres:19-alpine")
         .with_env("POSTGRES_PASSWORD", "test")

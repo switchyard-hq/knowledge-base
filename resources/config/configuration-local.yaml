@@ -1,4 +1,4 @@
-# The knowledge base in the local stack (the umbrella repo's Compose files).
+# The knowledge base in the local stack (the switchyard-platform repo's Compose files).
 # Secrets come from the variables named *_env, or the files <NAME>_FILE names,
 # never from this file.
 log:
