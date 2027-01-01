@@ -14,7 +14,7 @@ IMAGE_MAX_MB ?= 700
 LOAD_RATE    ?= 10
 LOAD_SECONDS ?= 25
 # The canonical contracts this service's copies must match.
-CONTRACTS_URL ?= https://raw.githubusercontent.com/switchyard-hq/switchyard/main/contracts
+CONTRACTS_URL ?= https://raw.githubusercontent.com/switchyard-hq/switchyard-platform/main/contracts
 CONTRACTS      = http/team-manager-internal.v1.yaml http/llm-gateway-internal.v1.yaml \
 	http/knowledge-base-internal.v1.yaml
 
@@ -44,12 +44,12 @@ lint: ## Run every linter, the formatter's check and the type checker, tests inc
 docs: ## Generate api/openapi/knowledge-base.json from the routes.
 	$(UV) run python scripts/write_openapi.py
 
-check-contracts: ## Check resources/contracts matches the canonical contracts in the switchyard repo.
+check-contracts: ## Check resources/contracts matches the canonical contracts in the switchyard-platform repo.
 	@for contract in $(CONTRACTS); do \
 		canonical=$$(curl -fsS --retry 3 --retry-all-errors "$(CONTRACTS_URL)/$$contract") \
-			|| { echo "could not download switchyard's contracts/$$contract"; exit 1; }; \
+			|| { echo "could not download switchyard-platform's contracts/$$contract"; exit 1; }; \
 		printf '%s\n' "$$canonical" | diff -u - "resources/contracts/$$contract" \
-			|| { echo "resources/contracts/$$contract differs from switchyard's contracts/$$contract"; exit 1; }; \
+			|| { echo "resources/contracts/$$contract differs from switchyard-platform's contracts/$$contract"; exit 1; }; \
 	done; echo "contracts match"
 
 # ---- Build ------------------------------------------------------------------

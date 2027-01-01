@@ -1,6 +1,6 @@
 # Switchyard knowledge base
 
-**Answers from your company's own files, with checked sources.** The knowledge base is the [Switchyard](https://github.com/switchyard-hq/switchyard) service that makes files dropped in an S3 folder searchable, answers a team's questions from the files that team may read, and keeps pay and personal data out of what it stores, sends to a model or answers.
+**Answers from your company's own files, with checked sources.** The knowledge base is the [Switchyard](https://github.com/switchyard-hq/switchyard-platform) service that makes files dropped in an S3 folder searchable, answers a team's questions from the files that team may read, and keeps pay and personal data out of what it stores, sends to a model or answers.
 
 [![Quality checks](https://github.com/switchyard-hq/knowledge-base/actions/workflows/quality-checks.yml/badge.svg)](https://github.com/switchyard-hq/knowledge-base/actions/workflows/quality-checks.yml)
 [![Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=switchyard-hq_knowledge-base&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=switchyard-hq_knowledge-base)
@@ -24,7 +24,7 @@ One image runs as two processes, `api` and `worker`, so processing files never s
 | `http/llm-gateway-internal.v1.yaml` | calls, naming the asking team's key by its ID, so the team's budget, rate limit and usage records apply; the key itself is never passed on |
 | `http/knowledge-base-internal.v1.yaml` | serves, for other services that ask for a team or have a text checked |
 
-The canonical contracts live in the umbrella repo's [`contracts/`](https://github.com/switchyard-hq/switchyard/tree/main/contracts); `resources/contracts/` holds this service's copy, and CI fails if it drifts (`make check-contracts`).
+The canonical contracts live in the umbrella repo's [`contracts/`](https://github.com/switchyard-hq/switchyard-platform/tree/main/contracts); `resources/contracts/` holds this service's copy, and CI fails if it drifts (`make check-contracts`).
 
 ## What it does
 
