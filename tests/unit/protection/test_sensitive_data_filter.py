@@ -10,8 +10,8 @@ class PhoneAndHealthDetector:
     """Finds +<digits> as a phone number and "diagnosed" as health data."""
 
     def find(self, text: str) -> list[Finding]:
-        phones = [Finding(Kind.PHONE, m.start(), m.end()) for m in re.finditer(r"\+\d+", text)]
-        health = [Finding(Kind.HEALTH, m.start(), m.end()) for m in re.finditer("diagnosed", text)]
+        phones = [Finding(Kind.PHONE, match.start(), match.end()) for match in re.finditer(r"\+\d+", text)]
+        health = [Finding(Kind.HEALTH, match.start(), match.end()) for match in re.finditer("diagnosed", text)]
         return phones + health
 
 

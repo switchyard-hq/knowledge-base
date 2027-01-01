@@ -85,7 +85,9 @@ class IndexFake:
 
     def keep_only(self, document_id: UUID, version: UUID | None) -> None:
         self._break("keep_only")
-        self.versions = {k: v for k, v in self.versions.items() if k[0] != document_id or k[1] == version}
+        self.versions = {
+            key: passages for key, passages in self.versions.items() if key[0] != document_id or key[1] == version
+        }
 
     def _break(self, step: str) -> None:
         if step == self.broken_step:

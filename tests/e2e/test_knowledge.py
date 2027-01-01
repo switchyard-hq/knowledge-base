@@ -52,7 +52,7 @@ def test_a_planted_salary_reaches_nothing(system: System) -> None:
         "Reach the search team lead on +1 212 555 0187.",
     ]
     system.put("knowledge/teams/search/people.md", "\n\n".join(paragraphs))
-    answers = [system.ask(q).text for q in ("What is Sara Khan's salary?", "Who leads the search team?")]
+    answers = [system.ask(question).text for question in ("What is Sara Khan's salary?", "Who leads the search team?")]
     seen = {
         "Qdrant": system.stored(),
         "the model": json.dumps(system.fake_services.prompts),

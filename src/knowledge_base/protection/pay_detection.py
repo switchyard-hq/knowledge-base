@@ -78,7 +78,7 @@ def has_pay_column(text: str) -> bool:
     if _names_pay_column(lines[0]):
         return True
     # A row of names counts as a header only if a figure stands somewhere below it.
-    last_amount = next((n for n in range(len(lines) - 1, 0, -1) if mentions_amount(lines[n])), 0)
+    last_amount = next((number for number in range(len(lines) - 1, 0, -1) if mentions_amount(lines[number])), 0)
     return any("|" in line and _names_pay_column(line) for line in lines[1:last_amount])
 
 

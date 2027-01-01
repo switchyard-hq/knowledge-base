@@ -93,14 +93,14 @@ class SensitiveDataFilter:
 
     def clean_blocks(self, blocks: Sequence[Block]) -> CleanedBlocks:
         """Drop or mask a file's sensitive paragraphs, or raise RefusedFileError when there are too many."""
-        plain = [Block(tuple(normalise(title) for title in b.section), normalise(b.text)) for b in blocks]
+        plain = [Block(tuple(normalise(title) for title in block.section), normalise(block.text)) for block in blocks]
         if any(has_pay_column(block.text) for block in plain):
             raise RefusedFileError([Kind.PAY])
         kept: list[Block] = []
         removed: Counter[Kind] = Counter()
         sensitive = 0
         for index, block in enumerate(plain):
-            around = [*block.section, *(b.text for b in plain[max(0, index - 1) : index + 2])]
+            around = [*block.section, *(neighbour.text for neighbour in plain[max(0, index - 1) : index + 2])]
             findings = self._detector.find(block.text)
             kinds = [finding.kind for finding in findings]
             if tells_pay(block.text) or (mentions_amount(block.text) and any(map(mentions_pay, around))):
@@ -117,9 +117,9 @@ class SensitiveDataFilter:
     def clean_text(self, text: str) -> str:
         """Return a question without its sensitive sentences and values; empty if nothing is left."""
         sentences = [
-            s
-            for s in _SENTENCE_END.split(normalise(text))
-            if _KINDS_THAT_DROP_THE_PARAGRAPH.isdisjoint(self.kinds_in(s))
+            sentence
+            for sentence in _SENTENCE_END.split(normalise(text))
+            if _KINDS_THAT_DROP_THE_PARAGRAPH.isdisjoint(self.kinds_in(sentence))
         ]
         joined = " ".join(sentences)
         return _mask(joined, self._detector.find(joined))
@@ -144,7 +144,7 @@ def _mask(text: str, findings: Sequence[Finding]) -> str:
     """Replace each finding with what kind of data stood there."""
     parts: list[str] = []
     end = 0
-    for finding in sorted(findings, key=lambda f: (f.start, -f.end)):
+    for finding in sorted(findings, key=lambda finding: (finding.start, -finding.end)):
         if finding.start >= end:
             parts += [text[end : finding.start], f"[{finding.kind} removed]"]
         end = max(end, finding.end)

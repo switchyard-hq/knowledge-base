@@ -70,8 +70,16 @@ class PersonalDataDetector:
 
     def find(self, text: str) -> list[Finding]:
         """Return the personal data in text; company email addresses are not personal."""
-        found = [Finding(kind, m.start(), m.end()) for kind, pattern in _KIND_PATTERNS for m in pattern.finditer(text)]
-        personal = [f for f in found if not (f.kind is Kind.EMAIL and self._is_company(text[f.start : f.end]))]
+        found = [
+            Finding(kind, match.start(), match.end())
+            for kind, pattern in _KIND_PATTERNS
+            for match in pattern.finditer(text)
+        ]
+        personal = [
+            finding
+            for finding in found
+            if not (finding.kind is Kind.EMAIL and self._is_company(text[finding.start : finding.end]))
+        ]
         return [*personal, *_find_cards(text), *_find_ibans(text), *_find_phones(text)]
 
     def _is_company(self, address: str) -> bool:

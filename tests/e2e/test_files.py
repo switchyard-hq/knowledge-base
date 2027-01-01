@@ -17,12 +17,14 @@ def test_an_admin_sees_every_file_and_why_one_is_refused(system: System) -> None
     system.put(good, "The lobby closes at nine.")
     system.put(bad, "| Name | Salary |\n|---|---|\n| Ali | 414141 |", expect="refused")
     first = system.admin("GET", "/files?after=knowledge/shared/admin-&limit=1").json()
-    assert [(f["key"], f["status"], f["reason"], f["passages"]) for f in first["files"]] == [(good, "ready", None, 1)]
+    assert [(file["key"], file["status"], file["reason"], file["passages"]) for file in first["files"]] == [
+        (good, "ready", None, 1)
+    ]
     second = system.admin("GET", f"/files?after={first['next_after']}&limit=1").json()["files"]
-    assert [(f["key"], f["reason"]) for f in second] == [(bad, "holds sensitive data: pay")]
+    assert [(file["key"], file["reason"]) for file in second] == [(bad, "holds sensitive data: pay")]
     refused = system.admin("GET", "/files?status=refused&limit=200").json()
-    assert bad in [f["key"] for f in refused["files"]]
-    assert {f["status"] for f in refused["files"]} == {"refused"}
+    assert bad in [file["key"] for file in refused["files"]]
+    assert {file["status"] for file in refused["files"]} == {"refused"}
     assert refused["next_after"] is None
 
 

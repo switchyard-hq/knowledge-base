@@ -110,8 +110,15 @@ def add_admin_routes(app: FastAPI, files: ManageFiles, admin_token: str, session
         """List the files in the order of their keys."""
         found = files.list_files(status, after, limit + 1)
         page = [
-            FileBody(id=f.id, key=f.key, status=f.status, reason=f.reason, passages=f.passages, updated_at=f.updated_at)
-            for f in found[:limit]
+            FileBody(
+                id=file.id,
+                key=file.key,
+                status=file.status,
+                reason=file.reason,
+                passages=file.passages,
+                updated_at=file.updated_at,
+            )
+            for file in found[:limit]
         ]
         return FilesBody(files=page, next_after=page[-1].key if len(found) > limit else None)
 

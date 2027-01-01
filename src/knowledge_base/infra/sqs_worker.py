@@ -82,7 +82,7 @@ class SqsWorker:
                 _LOG.exception("message failed", extra={"message_id": message_id})
                 continue
             self._client.delete_message(QueueUrl=self._queue_url, ReceiptHandle=receipt)
-            _LOG.info("message done", extra={"message_id": message_id, "results": [str(r) for r in results]})
+            _LOG.info("message done", extra={"message_id": message_id, "results": [str(result) for result in results]})
 
     @contextmanager
     def _held(self, receipt: str) -> Iterator[None]:

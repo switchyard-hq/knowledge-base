@@ -161,7 +161,10 @@ def answer_for(answerer: Answerer, caller: Caller, request: QueryRequest, defaul
     started = perf_counter()
     answer = answerer.answer(Question(caller.team, caller.key_id, request.question, request.model or default_model))
     _LOG.info("question answered", extra={"found": answer.found, "duration_ms": _since(started)})
-    citations = [CitationBody(id=c.id, document=c.document, section=c.section, quote=c.quote) for c in answer.citations]
+    citations = [
+        CitationBody(id=citation.id, document=citation.document, section=citation.section, quote=citation.quote)
+        for citation in answer.citations
+    ]
     return QueryResponse(answer=answer.text, found=answer.found, citations=citations)
 
 
@@ -202,7 +205,7 @@ def _add_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     def invalid(_: Request, error: RequestValidationError) -> Response:
-        fields = sorted({".".join(str(part) for part in e["loc"][1:]) or "body" for e in error.errors()})
+        fields = sorted({".".join(str(part) for part in problem["loc"][1:]) or "body" for problem in error.errors()})
         return error_answer(400, f"invalid: {', '.join(fields)}", "invalid_request_error", "invalid_request")
 
     @app.exception_handler(_InvalidKeyError)

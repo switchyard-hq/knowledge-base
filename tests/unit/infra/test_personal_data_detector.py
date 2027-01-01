@@ -59,7 +59,7 @@ ORDINARY = [
 
 @pytest.mark.parametrize(("text", "kind", "value"), SENSITIVE)
 def test_personal_data_is_found_in_full(detector: PersonalDataDetector, text: str, kind: Kind, value: str) -> None:
-    found = [text[f.start : f.end] for f in detector.find(text) if f.kind is kind]
+    found = [text[finding.start : finding.end] for finding in detector.find(text) if finding.kind is kind]
     assert any(value in part for part in found), detector.find(text)
 
 

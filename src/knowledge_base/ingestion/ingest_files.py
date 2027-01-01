@@ -177,7 +177,11 @@ class IngestFiles:
         text = self._reader.read(location.name, self._bucket.read(location.key, file.etag))
         cleaned = self._filter.clean_blocks(read_blocks(normalise(text)))
         # Paragraphs harmless alone can tell something together, so passages are checked as well.
-        passages = [p for p in pack(cleaned.blocks, self._count_tokens) if not self._filter.is_sensitive(p.text)]
+        passages = [
+            passage
+            for passage in pack(cleaned.blocks, self._count_tokens)
+            if not self._filter.is_sensitive(passage.text)
+        ]
         if not passages:
             message = "no text left to search"
             raise UnreadableFileError(message)

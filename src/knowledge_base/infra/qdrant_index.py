@@ -96,7 +96,7 @@ class QdrantIndex:
     def add(self, document_id: UUID, version: UUID, location: Location, passages: Sequence[Passage]) -> None:
         """Save a version's passages."""
         for batch in batched(passages, _BATCH_SIZE):
-            vectors = self._embedder.embed_passages("\n".join([*p.section, p.text]) for p in batch)
+            vectors = self._embedder.embed_passages("\n".join([*passage.section, passage.text]) for passage in batch)
             points = [
                 PointStruct(
                     id=str(uuid5(version, str(passage.position))),
@@ -145,8 +145,14 @@ class QdrantIndex:
             raise UnavailableError from err
         payloads = [point.payload for point in found.points if point.payload]
         return [
-            SearchHit(UUID(p["document_id"]), UUID(p["version"]), p["document"], tuple(p["section"]), p["text"])
-            for p in payloads
+            SearchHit(
+                UUID(passage["document_id"]),
+                UUID(passage["version"]),
+                passage["document"],
+                tuple(passage["section"]),
+                passage["text"],
+            )
+            for passage in payloads
         ]
 
     def ping(self) -> None:
