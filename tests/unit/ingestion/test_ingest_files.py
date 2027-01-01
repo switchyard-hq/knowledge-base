@@ -5,12 +5,12 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from knowledge_base.documents.document import Document, Status
 from knowledge_base.documents.location import Location
-from knowledge_base.documents.register import Document, Status
-from knowledge_base.documents.text import Passage
+from knowledge_base.documents.passages import Passage
 from knowledge_base.infra.file_text import FileText
-from knowledge_base.ingestion.ingest import LARGEST_FILE_BYTES, FileInfo, Ingest
-from knowledge_base.protection.filter import Filter, Finding
+from knowledge_base.ingestion.ingest_files import LARGEST_FILE_BYTES, FileInfo, IngestFiles
+from knowledge_base.protection.sensitive_data_filter import Finding, SensitiveDataFilter
 
 KEY = "knowledge/teams/search/leave.md"
 
@@ -85,7 +85,9 @@ class IndexFake:
 
     def keep_only(self, document_id: UUID, version: UUID | None) -> None:
         self._break("keep_only")
-        self.versions = {k: v for k, v in self.versions.items() if k[0] != document_id or k[1] == version}
+        self.versions = {
+            key: passages for key, passages in self.versions.items() if key[0] != document_id or key[1] == version
+        }
 
     def _break(self, step: str) -> None:
         if step == self.broken_step:
@@ -106,8 +108,13 @@ class World:
     def __init__(self) -> None:
         self.bucket, self.register, self.index = BucketFake(), RegisterFake(), IndexFake()
         self.detector = DetectorFake()
-        self.ingest = Ingest(
-            self.bucket, FileText(), self.register, self.index, Filter(self.detector), lambda text: len(text.split())
+        self.ingest = IngestFiles(
+            self.bucket,
+            FileText(),
+            self.register,
+            self.index,
+            SensitiveDataFilter(self.detector),
+            lambda text: len(text.split()),
         )
 
     def put(self, text: str, key: str = KEY) -> Status:

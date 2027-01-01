@@ -2,20 +2,20 @@ import re
 
 import pytest
 
-from knowledge_base.documents.text import Block
-from knowledge_base.protection.filter import Filter, Finding, Kind, RefusedFileError
+from knowledge_base.documents.passages import Block
+from knowledge_base.protection.sensitive_data_filter import Finding, Kind, RefusedFileError, SensitiveDataFilter
 
 
 class PhoneAndHealthDetector:
     """Finds +<digits> as a phone number and "diagnosed" as health data."""
 
     def find(self, text: str) -> list[Finding]:
-        phones = [Finding(Kind.PHONE, m.start(), m.end()) for m in re.finditer(r"\+\d+", text)]
-        health = [Finding(Kind.HEALTH, m.start(), m.end()) for m in re.finditer("diagnosed", text)]
+        phones = [Finding(Kind.PHONE, match.start(), match.end()) for match in re.finditer(r"\+\d+", text)]
+        health = [Finding(Kind.HEALTH, match.start(), match.end()) for match in re.finditer("diagnosed", text)]
         return phones + health
 
 
-FILTER = Filter(PhoneAndHealthDetector())
+FILTER = SensitiveDataFilter(PhoneAndHealthDetector())
 FILLER = [Block((), f"Rule number {word} applies.") for word in ("one", "two", "three", "four", "five", "six")]
 
 

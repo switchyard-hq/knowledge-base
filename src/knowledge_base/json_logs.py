@@ -13,7 +13,7 @@ from typing import override
 
 _OWN_LOGGER = "knowledge_base"
 # What this service's own log lines may add.
-_FIELDS = ("message_id", "document_id", "by", "results", "status", "found", "files", "duration_ms")
+_ALLOWED_FIELDS = ("message_id", "document_id", "by", "results", "status", "found", "files", "duration_ms")
 
 
 class JsonFormatter(logging.Formatter):
@@ -29,11 +29,13 @@ class JsonFormatter(logging.Formatter):
             "logger": record.name,
             "message": record.getMessage() if own else str(record.msg),
         }
-        entry |= {field: getattr(record, field) for field in _FIELDS if hasattr(record, field)}
+        entry |= {field: getattr(record, field) for field in _ALLOWED_FIELDS if hasattr(record, field)}
         if record.exc_info and record.exc_info[1]:
             error = record.exc_info[1]
             entry["error"] = type(error).__name__
-            entry["stack"] = [f"{f.filename}:{f.lineno} {f.name}" for f in traceback.extract_tb(error.__traceback__)]
+            entry["stack"] = [
+                f"{frame.filename}:{frame.lineno} {frame.name}" for frame in traceback.extract_tb(error.__traceback__)
+            ]
         return json.dumps(entry, ensure_ascii=False)
 
 

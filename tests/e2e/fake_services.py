@@ -24,7 +24,7 @@ _CHAT_PATH = re.compile("/internal/v1/keys/(?P<key_id>[^/]+)/chat/completions")
 BUDGET_ERROR = {"error": {"message": "budget spent", "type": "invalid_request_error", "code": "budget_exceeded"}}
 
 
-class Neighbours(ThreadingHTTPServer):
+class FakeServices(ThreadingHTTPServer):
     """Both services on one port; prompts holds everything a model was sent, and for which key ID."""
 
     daemon_threads = True
@@ -43,7 +43,7 @@ class Neighbours(ThreadingHTTPServer):
 
 
 class _Handler(BaseHTTPRequestHandler):
-    server: Neighbours
+    server: FakeServices
 
     def do_GET(self) -> None:
         if self.path != "/internal/v1/key-snapshot" or self.headers["Authorization"] != f"Bearer {SERVICE_TOKEN}":
@@ -109,9 +109,9 @@ def _reply(model: str, passages: list[dict[str, Any]]) -> str:
 
 
 @contextmanager
-def run_neighbours() -> Iterator[Neighbours]:
+def run_fake_services() -> Iterator[FakeServices]:
     """Serve until the block ends."""
-    server = Neighbours()
+    server = FakeServices()
     thread = Thread(target=server.serve_forever)
     thread.start()
     try:

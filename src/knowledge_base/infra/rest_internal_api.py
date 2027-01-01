@@ -14,9 +14,9 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.requests import Request
 
+from knowledge_base.errors import UnavailableError
 from knowledge_base.infra.key_directory import Caller
-from knowledge_base.infra.rest import Answerer, Keys, QueryRequest, QueryResponse, answer_for, error_answer
-from knowledge_base.unavailable import UnavailableError
+from knowledge_base.infra.rest_api import Answerer, Keys, QueryRequest, QueryResponse, answer_for, error_answer
 
 
 class _InvalidServiceTokenError(Exception):

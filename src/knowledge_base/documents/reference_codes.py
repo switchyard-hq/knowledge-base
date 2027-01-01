@@ -8,14 +8,14 @@ measurably push the right one down.
 import re
 
 # Word and PDF files write hyphens that only look like the one people type.
-_HYPHENS = str.maketrans(dict.fromkeys("\N{HYPHEN}\N{NON-BREAKING HYPHEN}\N{EN DASH}", "-"))
-_WORD = re.compile(r"\w+(?:[-.]\w+)*")
-_SHORTEST_NUMBER = 5  # shorter ones are mostly years, amounts and list numbers
+_LOOKALIKE_HYPHENS = str.maketrans(dict.fromkeys("\N{HYPHEN}\N{NON-BREAKING HYPHEN}\N{EN DASH}", "-"))
+_WORD_PATTERN = re.compile(r"\w+(?:[-.]\w+)*")
+_SHORTEST_NUMERIC_CODE = 5  # shorter ones are mostly years, amounts and list numbers
 
 
 def find_codes(text: str) -> set[str]:
     """Return the codes in text, in lower case."""
-    words = (word.strip("_") for word in _WORD.findall(text.translate(_HYPHENS).lower()))
+    words = (word.strip("_") for word in _WORD_PATTERN.findall(text.translate(_LOOKALIKE_HYPHENS).lower()))
     return {word for word in words if _is_code(word)}
 
 
@@ -24,4 +24,4 @@ def _is_code(word: str) -> bool:
         return True
     if not any(character.isdigit() for character in word):
         return False
-    return any(character.isalpha() for character in word) or len(word) >= _SHORTEST_NUMBER
+    return any(character.isalpha() for character in word) or len(word) >= _SHORTEST_NUMERIC_CODE

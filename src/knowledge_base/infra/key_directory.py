@@ -90,8 +90,14 @@ class KeyDirectory:
         response = self._client.get("/internal/v1/key-snapshot").raise_for_status()
         snapshot = _Snapshot.model_validate_json(response.content)
         self._read_at = monotonic()
-        holders = [(c, _Holder(Caller(c.team.slug, c.key_id), c.expires_at)) for c in snapshot.credentials]
-        self._holders = _Holders({c.key_hash: h for c, h in holders}, {c.key_id: h for c, h in holders})
+        holders = [
+            (credential, _Holder(Caller(credential.team.slug, credential.key_id), credential.expires_at))
+            for credential in snapshot.credentials
+        ]
+        self._holders = _Holders(
+            {credential.key_hash: holder for credential, holder in holders},
+            {credential.key_id: holder for credential, holder in holders},
+        )
 
 
 def _active(holder: _Holder | None) -> Caller | None:

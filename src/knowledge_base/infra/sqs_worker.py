@@ -11,7 +11,7 @@ from urllib.parse import quote_plus, unquote_plus
 
 from botocore.exceptions import BotoCoreError, ClientError
 
-from knowledge_base.unavailable import UnavailableError
+from knowledge_base.errors import UnavailableError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -26,7 +26,7 @@ _PAUSE_AFTER_ERROR_SECONDS = 5
 
 
 class SqsQueue:
-    """Implements ingestion.files.Queue."""
+    """Implements ingestion.manage_files.Queue."""
 
     def __init__(self, client: SQSClient, queue_url: str) -> None:
         self._client = client
@@ -82,7 +82,7 @@ class SqsWorker:
                 _LOG.exception("message failed", extra={"message_id": message_id})
                 continue
             self._client.delete_message(QueueUrl=self._queue_url, ReceiptHandle=receipt)
-            _LOG.info("message done", extra={"message_id": message_id, "results": [str(r) for r in results]})
+            _LOG.info("message done", extra={"message_id": message_id, "results": [str(result) for result in results]})
 
     @contextmanager
     def _held(self, receipt: str) -> Iterator[None]:

@@ -11,15 +11,15 @@ from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID, uuid4
 
+from knowledge_base.documents.document import Document, Status
 from knowledge_base.documents.location import Location, MisplacedFileError, locate
-from knowledge_base.documents.register import Document, Status
-from knowledge_base.documents.text import Passage, TokenCounter, pack, read_blocks
-from knowledge_base.protection.filter import Filter, RefusedFileError, normalise
+from knowledge_base.documents.passages import Passage, TokenCounter, pack, read_blocks
+from knowledge_base.protection.sensitive_data_filter import RefusedFileError, SensitiveDataFilter, normalise
 
 LARGEST_FILE_BYTES = 25 * 1024 * 1024
 
 # States in which an unchanged file needs no more work.
-_SETTLED = frozenset({Status.READY, Status.REFUSED})
+_FINISHED_STATUSES = frozenset({Status.READY, Status.REFUSED})
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,7 +102,7 @@ class UnreadableFileError(Exception):
     """The file cannot be used; the message is the reason an admin reads, and holds none of the file's text."""
 
 
-class Ingest:
+class IngestFiles:
     """The worker's use case."""
 
     def __init__(  # noqa: PLR0913, PLR0917 - its ports
@@ -111,14 +111,14 @@ class Ingest:
         reader: TextReader,
         register: Register,
         index: Index,
-        sensitive: Filter,
+        sensitive_data_filter: SensitiveDataFilter,
         count_tokens: TokenCounter,
     ) -> None:
         self._bucket = bucket
         self._reader = reader
         self._register = register
         self._index = index
-        self._filter = sensitive
+        self._filter = sensitive_data_filter
         self._count_tokens = count_tokens
 
     def reconcile(self, key: str) -> Status:
@@ -128,7 +128,7 @@ class Ingest:
             known = self._register.find(key)
             if file is None:
                 return self._remove(known)
-            if known and known.etag == file.etag and known.status in _SETTLED:
+            if known and known.etag == file.etag and known.status in _FINISHED_STATUSES:
                 # An earlier run may have stopped before clearing old passages.
                 self._index.keep_only(known.id, known.live_version)
                 return known.status
@@ -177,7 +177,11 @@ class Ingest:
         text = self._reader.read(location.name, self._bucket.read(location.key, file.etag))
         cleaned = self._filter.clean_blocks(read_blocks(normalise(text)))
         # Paragraphs harmless alone can tell something together, so passages are checked as well.
-        passages = [p for p in pack(cleaned.blocks, self._count_tokens) if not self._filter.is_sensitive(p.text)]
+        passages = [
+            passage
+            for passage in pack(cleaned.blocks, self._count_tokens)
+            if not self._filter.is_sensitive(passage.text)
+        ]
         if not passages:
             message = "no text left to search"
             raise UnreadableFileError(message)

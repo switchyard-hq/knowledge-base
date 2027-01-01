@@ -5,7 +5,7 @@ from uuid import UUID
 
 import httpx
 
-from knowledge_base.unavailable import UnavailableError
+from knowledge_base.errors import UnavailableError
 
 _LOG = logging.getLogger(__name__)
 
@@ -21,7 +21,7 @@ class GatewayRefusedError(Exception):
 
 
 class GatewayModel:
-    """Implements answering.answer.Model; client sends the service token."""
+    """Implements answering.answer_question.Model; client sends the service token."""
 
     def __init__(self, client: httpx.Client) -> None:
         self._client = client

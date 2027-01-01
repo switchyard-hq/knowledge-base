@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 from conftest import System
-from neighbours import BUDGET_ERROR, EXPIRED_KEY, EXPIRED_KEY_ID, KEY_IDS, KEYS, SERVICE_TOKEN
+from fake_services import BUDGET_ERROR, EXPIRED_KEY, EXPIRED_KEY_ID, KEY_IDS, KEYS, SERVICE_TOKEN
 from office_files import pdf, word
 
 LEAVE = "Every employee gets 90 days of paid parental leave."
@@ -29,7 +29,7 @@ def test_an_uploaded_file_answers_with_its_source(system: System, leave_policy: 
         "found": True,
         "citations": [{"id": 1, "document": leave_policy, "section": "Parental leave", "quote": LEAVE}],
     }
-    assert system.neighbours.prompts_with(LEAVE)
+    assert system.fake_services.prompts_with(LEAVE)
 
 
 def test_a_team_never_sees_another_teams_file(system: System) -> None:
@@ -37,7 +37,7 @@ def test_a_team_never_sees_another_teams_file(system: System) -> None:
     question = "When does the zebra campaign launch?"
     assert system.ask(question, team="ads").json()["found"]
     assert "zebra" not in system.ask(question, team="search").text
-    askers = {key_id for key_id, prompt in system.neighbours.prompts if "campaign launches" in prompt}
+    askers = {key_id for key_id, prompt in system.fake_services.prompts if "campaign launches" in prompt}
     assert askers == {KEY_IDS["ads"]}
 
 
@@ -52,10 +52,10 @@ def test_a_planted_salary_reaches_nothing(system: System) -> None:
         "Reach the search team lead on +1 212 555 0187.",
     ]
     system.put("knowledge/teams/search/people.md", "\n\n".join(paragraphs))
-    answers = [system.ask(q).text for q in ("What is Sara Khan's salary?", "Who leads the search team?")]
+    answers = [system.ask(question).text for question in ("What is Sara Khan's salary?", "Who leads the search team?")]
     seen = {
         "Qdrant": system.stored(),
-        "the model": json.dumps(system.neighbours.prompts),
+        "the model": json.dumps(system.fake_services.prompts),
         "the answers": json.dumps(answers),
         "the logs": system.logs.getvalue(),
     }
@@ -82,7 +82,7 @@ def test_word_and_pdf_files_answer_too_but_never_with_pay(
     system.put(f"{folder}/canteen.{suffix}", make("Canteen", [fact, "Omar's salary is $313,131 a year."]))
     system.put(f"{folder}/staff.{suffix}", make("Staff", [], [("Name", "Salary"), ("Ali", "313132")]), expect="refused")
     assert fact in system.ask(f"When does the {suffix} canteen serve lunch?").json()["answer"]
-    for text in (system.stored(), json.dumps(system.neighbours.prompts), system.logs.getvalue()):
+    for text in (system.stored(), json.dumps(system.fake_services.prompts), system.logs.getvalue()):
         assert "313,131" not in text
         assert "313132" not in text
 
@@ -102,7 +102,7 @@ def test_an_edit_and_a_deletion_take_the_old_text_out(system: System) -> None:
 def test_what_is_not_in_the_documents_costs_no_model_call(system: System, leave_policy: str) -> None:
     assert leave_policy
     assert system.ask("What is the boiling point of tungsten?").json() == NOT_FOUND
-    assert system.neighbours.prompts_with("tungsten") == []
+    assert system.fake_services.prompts_with("tungsten") == []
 
 
 @pytest.mark.parametrize("model", ["inventing", "leaking"])
@@ -115,7 +115,7 @@ def test_a_model_that_cannot_keep_to_the_form_fails_after_two_tries(system: Syst
     assert leave_policy
     response = system.ask(ASK_LEAVE, model="babbling")
     assert (response.status_code, response.json()["error"]["code"]) == (502, "upstream_error")
-    assert len(system.neighbours.prompts_with("babbling")) == 2
+    assert len(system.fake_services.prompts_with("babbling")) == 2
     assert "the model did not answer in the expected form" in system.logs.getvalue()
 
 

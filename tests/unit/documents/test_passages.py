@@ -1,4 +1,4 @@
-from knowledge_base.documents.text import Block, Passage, pack, read_blocks
+from knowledge_base.documents.passages import Block, Passage, pack, read_blocks
 
 
 def words(text: str) -> int:
@@ -45,7 +45,7 @@ def test_a_full_passage_carries_its_end_into_the_next() -> None:
 
 
 def test_a_long_block_is_split_between_sentences_and_then_words() -> None:
-    long = "One two three. Four five six. " + " ".join(f"w{n}" for n in range(9))
+    long = "One two three. Four five six. " + " ".join(f"w{number}" for number in range(9))
     passages = pack([Block((), long)], words, target=4, overlap=0)
     assert all(words(passage.text) <= 4 for passage in passages)
     assert " ".join(passage.text for passage in passages).split() == long.split()

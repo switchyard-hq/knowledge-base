@@ -5,10 +5,10 @@ from zipfile import ZIP_DEFLATED, ZipFile
 import pytest
 from office_files import pdf, word
 
-from knowledge_base.documents.text import Block, read_blocks
+from knowledge_base.documents.passages import Block, read_blocks
 from knowledge_base.infra.file_text import FileText
-from knowledge_base.ingestion.ingest import UnreadableFileError
-from knowledge_base.protection.filter import Filter, RefusedFileError
+from knowledge_base.ingestion.ingest_files import UnreadableFileError
+from knowledge_base.protection.sensitive_data_filter import RefusedFileError, SensitiveDataFilter
 
 READER = FileText()
 LEAVE = "Every employee gets 90 days of paid parental leave."
@@ -26,7 +26,8 @@ PAYROLL: list[tuple[str, ...]] = [
 
 def html(heading: str, paragraphs: list[str], rows: list[tuple[str, ...]]) -> bytes:
     table = "".join(f"<tr>{''.join(f'<td>{cell}</td>' for cell in row)}</tr>" for row in rows)
-    return f"<h1>{heading}</h1>{''.join(f'<p>{p}</p>' for p in paragraphs)}<table>{table}</table>".encode()
+    body = "".join(f"<p>{paragraph}</p>" for paragraph in paragraphs)
+    return f"<h1>{heading}</h1>{body}<table>{table}</table>".encode()
 
 
 FORMATS = pytest.mark.parametrize(("name", "make"), [("a.docx", word), ("a.PDF", pdf), ("a.html", html)])
@@ -57,13 +58,13 @@ def test_word_headings_become_sections() -> None:
 def test_a_payroll_table_is_refused_in_every_format(name: str, make: Make, title: list[tuple[str, ...]]) -> None:
     blocks = read_blocks(READER.read(name, make("Staff", ["Our people."], title + PAYROLL)))
     with pytest.raises(RefusedFileError):
-        Filter(NothingFound()).clean_blocks(blocks)  # type: ignore[arg-type]
+        SensitiveDataFilter(NothingFound()).clean_blocks(blocks)  # type: ignore[arg-type]
 
 
 def test_a_payroll_table_over_two_pdf_pages_is_refused() -> None:
-    rows = [*PAYROLL, *[(f"Person {n}", "Lahore", str(200000 + n)) for n in range(60)]]
+    rows = [*PAYROLL, *[(f"Person {number}", "Lahore", str(200000 + number)) for number in range(60)]]
     with pytest.raises(RefusedFileError):
-        Filter(NothingFound()).clean_blocks(read_blocks(READER.read("a.pdf", pdf("Staff", [], rows))))  # type: ignore[arg-type]
+        SensitiveDataFilter(NothingFound()).clean_blocks(read_blocks(READER.read("a.pdf", pdf("Staff", [], rows))))  # type: ignore[arg-type]
 
 
 def test_text_deleted_in_word_stays_deleted() -> None:

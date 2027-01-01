@@ -3,7 +3,7 @@ from time import perf_counter
 import pytest
 
 from knowledge_base.infra.personal_data_detector import PersonalDataDetector
-from knowledge_base.protection.filter import Kind
+from knowledge_base.protection.sensitive_data_filter import Kind
 
 
 @pytest.fixture(scope="module")
@@ -59,7 +59,7 @@ ORDINARY = [
 
 @pytest.mark.parametrize(("text", "kind", "value"), SENSITIVE)
 def test_personal_data_is_found_in_full(detector: PersonalDataDetector, text: str, kind: Kind, value: str) -> None:
-    found = [text[f.start : f.end] for f in detector.find(text) if f.kind is kind]
+    found = [text[finding.start : finding.end] for finding in detector.find(text) if finding.kind is kind]
     assert any(value in part for part in found), detector.find(text)
 
 

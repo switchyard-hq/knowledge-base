@@ -8,8 +8,8 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Protocol
 
-from knowledge_base.documents.text import Block, Section
-from knowledge_base.protection.pay import has_pay_column, mentions_amount, mentions_pay, tells_pay
+from knowledge_base.documents.passages import Block, Section
+from knowledge_base.protection.pay_detection import has_pay_column, mentions_amount, mentions_pay, tells_pay
 
 # A file is refused when more than this share of its paragraphs is sensitive...
 _MOST_SENSITIVE_SHARE = 0.2
@@ -37,7 +37,7 @@ class Kind(StrEnum):
 
 
 # Masking the words found would still leave these readable from what is around them.
-_DROPS_THE_PARAGRAPH = frozenset({Kind.PAY, Kind.HEALTH})
+_KINDS_THAT_DROP_THE_PARAGRAPH = frozenset({Kind.PAY, Kind.HEALTH})
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,7 +80,7 @@ def normalise(text: str) -> str:
     )
 
 
-class Filter:
+class SensitiveDataFilter:
     """The one place that decides what is sensitive. If its detector fails, so does the check."""
 
     def __init__(self, detector: Detector) -> None:
@@ -93,20 +93,20 @@ class Filter:
 
     def clean_blocks(self, blocks: Sequence[Block]) -> CleanedBlocks:
         """Drop or mask a file's sensitive paragraphs, or raise RefusedFileError when there are too many."""
-        plain = [Block(tuple(normalise(title) for title in b.section), normalise(b.text)) for b in blocks]
+        plain = [Block(tuple(normalise(title) for title in block.section), normalise(block.text)) for block in blocks]
         if any(has_pay_column(block.text) for block in plain):
             raise RefusedFileError([Kind.PAY])
         kept: list[Block] = []
         removed: Counter[Kind] = Counter()
         sensitive = 0
         for index, block in enumerate(plain):
-            around = [*block.section, *(b.text for b in plain[max(0, index - 1) : index + 2])]
+            around = [*block.section, *(neighbour.text for neighbour in plain[max(0, index - 1) : index + 2])]
             findings = self._detector.find(block.text)
             kinds = [finding.kind for finding in findings]
             if tells_pay(block.text) or (mentions_amount(block.text) and any(map(mentions_pay, around))):
                 kinds.append(Kind.PAY)
             section = self._clean_section(block.section)
-            if _DROPS_THE_PARAGRAPH.isdisjoint(kinds):
+            if _KINDS_THAT_DROP_THE_PARAGRAPH.isdisjoint(kinds):
                 kept.append(replace(block, section=section, text=_mask(block.text, findings)))
             removed.update(kinds)
             sensitive += bool(kinds)
@@ -117,7 +117,9 @@ class Filter:
     def clean_text(self, text: str) -> str:
         """Return a question without its sensitive sentences and values; empty if nothing is left."""
         sentences = [
-            s for s in _SENTENCE_END.split(normalise(text)) if _DROPS_THE_PARAGRAPH.isdisjoint(self.kinds_in(s))
+            sentence
+            for sentence in _SENTENCE_END.split(normalise(text))
+            if _KINDS_THAT_DROP_THE_PARAGRAPH.isdisjoint(self.kinds_in(sentence))
         ]
         joined = " ".join(sentences)
         return _mask(joined, self._detector.find(joined))
@@ -142,7 +144,7 @@ def _mask(text: str, findings: Sequence[Finding]) -> str:
     """Replace each finding with what kind of data stood there."""
     parts: list[str] = []
     end = 0
-    for finding in sorted(findings, key=lambda f: (f.start, -f.end)):
+    for finding in sorted(findings, key=lambda finding: (finding.start, -finding.end)):
         if finding.start >= end:
             parts += [text[end : finding.start], f"[{finding.kind} removed]"]
         end = max(end, finding.end)

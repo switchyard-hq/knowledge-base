@@ -10,16 +10,16 @@ import yaml
 from conftest import System
 from qdrant_client.models import Distance, PointStruct, VectorParams
 
-from knowledge_base.answering.answer import Hit
+from knowledge_base.answering.answer_question import SearchHit
 from knowledge_base.documents.location import Audience, locate
-from knowledge_base.documents.text import Passage, pack, read_blocks
+from knowledge_base.documents.passages import Passage, pack, read_blocks
 from knowledge_base.infra.embedding import DIMENSIONS, Embedder
 from knowledge_base.infra.qdrant_index import QdrantIndex
 
 FOLDER = Path("tests/search")
 SHOWN = 6  # how many passages the model reads
 
-type Find = Callable[[str], list[Hit]]
+type Find = Callable[[str], list[SearchHit]]
 
 
 @pytest.fixture(scope="module")

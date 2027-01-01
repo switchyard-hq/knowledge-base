@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from knowledge_base.documents.register import Status
+from knowledge_base.documents.document import Status
 
 
 @dataclass(frozen=True, slots=True)

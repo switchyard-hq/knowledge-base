@@ -14,11 +14,11 @@ from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, generate_l
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException
 
-from knowledge_base.answering.answer import Answer, Question
-from knowledge_base.answering.reply import MalformedReplyError
+from knowledge_base.answering.answer_question import Answer, Question
+from knowledge_base.answering.model_reply import MalformedReplyError
+from knowledge_base.errors import UnavailableError
 from knowledge_base.infra.gateway_model import GatewayRefusedError
 from knowledge_base.infra.key_directory import Caller
-from knowledge_base.unavailable import UnavailableError
 
 _LOG = logging.getLogger(__name__)
 _RETRY_AFTER_SECONDS = "5"
@@ -117,12 +117,12 @@ _bearer = HTTPBearer(auto_error=False, description="a team's API key")
 
 
 # "default" also keeps FastAPI from describing a 422, which is never sent.
-_ERRORS: dict[int | str, dict[str, Any]] = {"default": {"model": ErrorBody, "description": "Any error"}}
+_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {"default": {"model": ErrorBody, "description": "Any error"}}
 
 
 def create_app(answerer: Answerer, keys: Keys, default_model: str, checks: Sequence[Callable[[], None]]) -> FastAPI:
     """Return the API; checks raise UnavailableError while something it needs is down."""
-    app = FastAPI(title="Switchyard knowledge base", version="1", redoc_url=None, responses=_ERRORS)
+    app = FastAPI(title="Switchyard knowledge base", version="1", redoc_url=None, responses=_ERROR_RESPONSES)
     _add_error_handlers(app)
 
     def key_holder(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]) -> Caller:
@@ -161,7 +161,10 @@ def answer_for(answerer: Answerer, caller: Caller, request: QueryRequest, defaul
     started = perf_counter()
     answer = answerer.answer(Question(caller.team, caller.key_id, request.question, request.model or default_model))
     _LOG.info("question answered", extra={"found": answer.found, "duration_ms": _since(started)})
-    citations = [CitationBody(id=c.id, document=c.document, section=c.section, quote=c.quote) for c in answer.citations]
+    citations = [
+        CitationBody(id=citation.id, document=citation.document, section=citation.section, quote=citation.quote)
+        for citation in answer.citations
+    ]
     return QueryResponse(answer=answer.text, found=answer.found, citations=citations)
 
 
@@ -202,7 +205,7 @@ def _add_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     def invalid(_: Request, error: RequestValidationError) -> Response:
-        fields = sorted({".".join(str(part) for part in e["loc"][1:]) or "body" for e in error.errors()})
+        fields = sorted({".".join(str(part) for part in problem["loc"][1:]) or "body" for problem in error.errors()})
         return error_answer(400, f"invalid: {', '.join(fields)}", "invalid_request_error", "invalid_request")
 
     @app.exception_handler(_InvalidKeyError)

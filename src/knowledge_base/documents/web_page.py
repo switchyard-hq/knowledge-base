@@ -3,8 +3,8 @@
 import re
 from html.parser import HTMLParser
 
-_HEADINGS = {f"h{level}": "#" * level for level in range(1, 7)}
-_PARAGRAPHS = frozenset(
+_HEADING_MARKS = {f"h{level}": "#" * level for level in range(1, 7)}
+_PARAGRAPH_TAGS = frozenset(
     [
         "address",
         "article",
@@ -31,10 +31,10 @@ _PARAGRAPHS = frozenset(
         "ul",
     ]
 )
-_CELLS = frozenset({"td", "th"})
+_CELL_TAGS = frozenset({"td", "th"})
 # What a reader of the page does not see as text.
-_UNSEEN = frozenset({"noscript", "script", "style", "svg", "template", "title"})
-_SPACE = re.compile(r"\s+")
+_HIDDEN_TAGS = frozenset({"noscript", "script", "style", "svg", "template", "title"})
+_WHITESPACE = re.compile(r"\s+")
 
 
 def page_to_markdown(html: str) -> str:
@@ -56,23 +56,23 @@ class _Page(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         del attrs
-        if tag in _UNSEEN:
+        if tag in _HIDDEN_TAGS:
             self._unseen += 1
         elif tag == "tr":
             self.end_row()
             self._cells = []
         elif self._cells is not None:
             # Whatever a cell holds stays on its row, so that the table keeps its columns.
-            if tag in _CELLS:
+            if tag in _CELL_TAGS:
                 self._cells.append("")
             else:
                 self._write(" ")
         elif tag == "pre":
             self._in_code = True
             self._write("\n\n```\n")
-        elif tag in _HEADINGS:
-            self._write(f"\n\n{_HEADINGS[tag]} ")
-        elif tag in _PARAGRAPHS:
+        elif tag in _HEADING_MARKS:
+            self._write(f"\n\n{_HEADING_MARKS[tag]} ")
+        elif tag in _PARAGRAPH_TAGS:
             self._write("\n\n")
         elif tag == "li":
             self._write("\n- ")
@@ -80,7 +80,7 @@ class _Page(HTMLParser):
             self._write("\n")
 
     def handle_endtag(self, tag: str) -> None:
-        if tag in _UNSEEN:
+        if tag in _HIDDEN_TAGS:
             self._unseen = max(0, self._unseen - 1)
         elif tag in {"tr", "table"}:
             self.end_row()
@@ -91,18 +91,18 @@ class _Page(HTMLParser):
         elif tag == "pre":
             self._in_code = False
             self._write("\n```\n\n")
-        elif tag in _HEADINGS or tag in _PARAGRAPHS:
+        elif tag in _HEADING_MARKS or tag in _PARAGRAPH_TAGS:
             self._write("\n\n")
 
     def handle_data(self, data: str) -> None:
         if not self._unseen:
-            self._write(data if self._in_code else _SPACE.sub(" ", data))
+            self._write(data if self._in_code else _WHITESPACE.sub(" ", data))
 
     def end_row(self) -> None:
         """Write the open table row, if there is one, as a line."""
         cells, self._cells = self._cells, None
         if cells and any(cell.strip() for cell in cells):
-            self._write(f"| {' | '.join(_SPACE.sub(' ', cell).strip() for cell in cells)} |\n")
+            self._write(f"| {' | '.join(_WHITESPACE.sub(' ', cell).strip() for cell in cells)} |\n")
 
     def _write(self, text: str) -> None:
         if self._cells is None:

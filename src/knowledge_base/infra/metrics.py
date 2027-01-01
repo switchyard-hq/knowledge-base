@@ -11,8 +11,8 @@ from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, Proc
 from prometheus_client.core import GaugeMetricFamily
 from prometheus_client.registry import Collector
 
-from knowledge_base.documents.register import Status
-from knowledge_base.unavailable import UnavailableError
+from knowledge_base.documents.document import Status
+from knowledge_base.errors import UnavailableError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
@@ -21,15 +21,15 @@ if TYPE_CHECKING:
     # Only installed for development.
     from mypy_boto3_sqs import SQSClient
 
-    from knowledge_base.answering.answer import Answer, Hit, Model, Question, Search
+    from knowledge_base.answering.answer_question import Answer, Model, Question, Search, SearchHit
     from knowledge_base.documents.location import Audience
-    from knowledge_base.infra.rest import Answerer
+    from knowledge_base.infra.rest_api import Answerer
 
 _LOG = logging.getLogger(__name__)
 
 # The same names as the other services' (the umbrella README lists them all).
-_PREFIX = "switchyard_"
-_OWN_PREFIX = f"{_PREFIX}knowledge_"
+_METRIC_PREFIX = "switchyard_"
+_SERVICE_PREFIX = f"{_METRIC_PREFIX}knowledge_"
 
 _REQUEST_BUCKETS = (0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60)
 _FILE_BUCKETS = (0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 300, 900)
@@ -49,19 +49,19 @@ class HttpMetrics:
 
     def __init__(self, registry: CollectorRegistry) -> None:
         self._requests = Counter(
-            f"{_PREFIX}http_requests",
+            f"{_METRIC_PREFIX}http_requests",
             "HTTP requests, by route pattern, method and status.",
             ["route", "method", "status"],
             registry=registry,
         )
         self._duration = Histogram(
-            f"{_PREFIX}http_request_duration_seconds",
+            f"{_METRIC_PREFIX}http_request_duration_seconds",
             "HTTP request duration, by route pattern and method.",
             ["route", "method"],
             buckets=_REQUEST_BUCKETS,
             registry=registry,
         )
-        self._inflight = Gauge(f"{_PREFIX}inflight_requests", "HTTP requests being served.", registry=registry)
+        self._inflight = Gauge(f"{_METRIC_PREFIX}inflight_requests", "HTTP requests being served.", registry=registry)
 
     def request_started(self) -> None:
         """Count a request in flight."""
@@ -80,7 +80,7 @@ class CountedAnswerer:
     def __init__(self, answerer: Answerer, registry: CollectorRegistry) -> None:
         self._answerer = answerer
         self._questions = Counter(
-            f"{_OWN_PREFIX}questions",
+            f"{_SERVICE_PREFIX}questions",
             "Questions, by result: answered, or nothing (none found, or the answer was withheld).",
             ["result"],
             registry=registry,
@@ -101,13 +101,13 @@ class TimedSearch:
     def __init__(self, search: Search, registry: CollectorRegistry) -> None:
         self._search = search
         self._duration = Histogram(
-            f"{_OWN_PREFIX}search_duration_seconds",
+            f"{_SERVICE_PREFIX}search_duration_seconds",
             "Time to find a question's passages.",
             buckets=_REQUEST_BUCKETS,
             registry=registry,
         )
 
-    def find(self, question: str, audiences: Collection[Audience], limit: int) -> list[Hit]:
+    def find(self, question: str, audiences: Collection[Audience], limit: int) -> list[SearchHit]:
         """Return the passages open to any of these audiences that fit the question, best first."""
         with self._duration.time():
             return self._search.find(question, audiences, limit)
@@ -119,7 +119,7 @@ class TimedModel:
     def __init__(self, model: Model, registry: CollectorRegistry) -> None:
         self._model = model
         self._duration = Histogram(
-            f"{_OWN_PREFIX}model_duration_seconds",
+            f"{_SERVICE_PREFIX}model_duration_seconds",
             "Time the gateway took to return a model's reply.",
             buckets=_REQUEST_BUCKETS,
             registry=registry,
@@ -132,12 +132,12 @@ class TimedModel:
 
 
 class TimedReconcile:
-    """Ingest.reconcile, measured: the count of its results says whether files still get done."""
+    """IngestFiles.reconcile, measured: the count of its results says whether files still get done."""
 
     def __init__(self, reconcile: Callable[[str], Status], registry: CollectorRegistry) -> None:
         self._reconcile = reconcile
         self._duration = Histogram(
-            f"{_OWN_PREFIX}file_duration_seconds",
+            f"{_SERVICE_PREFIX}file_duration_seconds",
             "Time to process a file, by result: ready, refused, deleted or failed.",
             ["result"],
             buckets=_FILE_BUCKETS,
@@ -161,7 +161,7 @@ class TimedReconcile:
 def add_key_age(age_seconds: Callable[[], float], registry: CollectorRegistry) -> None:
     """Report how old the key snapshot is; the gateways' alert on it covers this service too."""
     gauge = Gauge(
-        f"{_PREFIX}policy_snapshot_age_seconds",
+        f"{_METRIC_PREFIX}policy_snapshot_age_seconds",
         "Age of the key snapshot; 0 before the first load.",
         registry=registry,
     )
@@ -190,7 +190,7 @@ class QueueMetrics(_ReadWhenAsked):
 
     def collect(self) -> Iterator[GaugeMetricFamily]:
         """Ask SQS; without an answer say so, and leave the lengths out."""
-        up = GaugeMetricFamily(f"{_OWN_PREFIX}queue_up", "1 if the queues' lengths could be read.")
+        up = GaugeMetricFamily(f"{_SERVICE_PREFIX}queue_up", "1 if the queues' lengths could be read.")
         try:
             waiting, in_work = self._count(self._queue_url)
             failed = sum(self._count(self._failed_queue_url))
@@ -202,7 +202,7 @@ class QueueMetrics(_ReadWhenAsked):
         up.add_metric([], 1)
         yield up
         messages = GaugeMetricFamily(
-            f"{_OWN_PREFIX}queue_messages",
+            f"{_SERVICE_PREFIX}queue_messages",
             "Messages about changed files: waiting, in_work (or waiting to be tried again), or failed for good.",
             labels=["state"],
         )
@@ -234,7 +234,7 @@ class FileMetrics(_ReadWhenAsked):
         except UnavailableError:
             _LOG.warning("files not counted", exc_info=True)
             return
-        files = GaugeMetricFamily(f"{_OWN_PREFIX}files", "Files, by status.", labels=["status"])
+        files = GaugeMetricFamily(f"{_SERVICE_PREFIX}files", "Files, by status.", labels=["status"])
         for status in Status:
             files.add_metric([status], counts.get(status, 0))
         yield files
