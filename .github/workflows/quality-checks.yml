@@ -67,7 +67,7 @@ jobs:
         run: make lint
       - name: Check the API description matches the routes
         run: make docs && git diff --exit-code -- api/openapi
-      - name: Check the contract copies match the umbrella repo's
+      - name: Check the contract copies match the switchyard-platform repo's
         run: make check-contracts
 
   unit-tests:
