@@ -11,7 +11,7 @@ import mammoth
 from pypdf import PdfReader
 
 from knowledge_base.documents.web_page import page_to_markdown
-from knowledge_base.ingestion.ingest import UnreadableFileError
+from knowledge_base.ingestion.ingest_files import UnreadableFileError
 
 # It logs what it finds wrong in a file, which could repeat its text.
 logging.getLogger("pypdf").setLevel(logging.CRITICAL)
@@ -21,11 +21,11 @@ _LARGEST_UNPACKED_BYTES = 100 * 1024 * 1024
 _MOST_PAGES = 2000
 
 _COLUMN_GAP = re.compile(r" {2,}")
-_COLUMN = " | "
+_COLUMN_SEPARATOR = " | "
 
 
 class FileText:
-    """Implements ingestion.ingest.TextReader."""
+    """Implements ingestion.ingest_files.TextReader."""
 
     def can_read(self, name: str) -> bool:
         """Report whether files named like this can be read."""
@@ -98,11 +98,11 @@ def _mark_columns(lines: list[str]) -> list[str]:
     marked: list[str] = []
     gap = False
     for line in lines:
-        text = _COLUMN_GAP.sub(_COLUMN, line.strip())
+        text = _COLUMN_GAP.sub(_COLUMN_SEPARATOR, line.strip())
         if not text:
             gap = True
             continue
-        if gap and marked and not (_COLUMN in text and _COLUMN in marked[-1]):
+        if gap and marked and not (_COLUMN_SEPARATOR in text and _COLUMN_SEPARATOR in marked[-1]):
             marked.append("")
         marked.append(text)
         gap = False

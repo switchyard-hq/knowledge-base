@@ -4,9 +4,9 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from knowledge_base.answering.answer import NOT_FOUND, Answer, AnswerQuestion, Hit, Question
+from knowledge_base.answering.answer_question import NOT_FOUND, Answer, AnswerQuestion, Question, SearchHit
 from knowledge_base.documents.location import Audience
-from knowledge_base.protection.filter import Filter, Finding
+from knowledge_base.protection.sensitive_data_filter import Finding, SensitiveDataFilter
 
 KEY_ID = uuid4()
 LEAVE = "You get 90 days of paid parental leave."
@@ -14,9 +14,9 @@ LEAVE = "You get 90 days of paid parental leave."
 
 class SearchFake:
     def __init__(self) -> None:
-        self.hits: list[tuple[Audience, Hit]] = []
+        self.hits: list[tuple[Audience, SearchHit]] = []
 
-    def find(self, question: str, audiences: Collection[Audience], limit: int) -> list[Hit]:
+    def find(self, question: str, audiences: Collection[Audience], limit: int) -> list[SearchHit]:
         assert question
         return [hit for audience, hit in self.hits if audience in audiences][:limit]
 
@@ -51,10 +51,10 @@ class DetectorFake:
 class World:
     def __init__(self) -> None:
         self.search, self.register, self.model = SearchFake(), RegisterFake(), ModelFake()
-        self.use_case = AnswerQuestion(self.search, self.register, self.model, Filter(DetectorFake()))
+        self.use_case = AnswerQuestion(self.search, self.register, self.model, SensitiveDataFilter(DetectorFake()))
 
     def add(self, text: str, audience: Audience, *, live: bool = True) -> None:
-        hit = Hit(uuid4(), uuid4(), "leave.md", ("Leave",), text)
+        hit = SearchHit(uuid4(), uuid4(), "leave.md", ("Leave",), text)
         self.search.hits.append((audience, hit))
         if live:
             self.register.live.add(hit.version)

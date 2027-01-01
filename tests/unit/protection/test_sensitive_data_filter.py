@@ -2,8 +2,8 @@ import re
 
 import pytest
 
-from knowledge_base.documents.text import Block
-from knowledge_base.protection.filter import Filter, Finding, Kind, RefusedFileError
+from knowledge_base.documents.passages import Block
+from knowledge_base.protection.sensitive_data_filter import Finding, Kind, RefusedFileError, SensitiveDataFilter
 
 
 class PhoneAndHealthDetector:
@@ -15,7 +15,7 @@ class PhoneAndHealthDetector:
         return phones + health
 
 
-FILTER = Filter(PhoneAndHealthDetector())
+FILTER = SensitiveDataFilter(PhoneAndHealthDetector())
 FILLER = [Block((), f"Rule number {word} applies.") for word in ("one", "two", "three", "four", "five", "six")]
 
 

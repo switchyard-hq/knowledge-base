@@ -10,7 +10,7 @@ from collections.abc import Iterator, Sequence
 
 from phonenumbers import PhoneNumberMatcher
 
-from knowledge_base.protection.filter import Finding, Kind
+from knowledge_base.protection.sensitive_data_filter import Finding, Kind
 
 # Countries whose numbers are recognised without a leading +.
 _PHONE_REGIONS = ("US", "GB", "PK", "IN", "AE", "DE")
@@ -23,15 +23,17 @@ _IBAN = re.compile(r"[a-z]{2}\d{2}(?: ?[a-z0-9]){11,30}\b", re.IGNORECASE)
 _IBAN_LENGTHS = range(15, 35)
 
 _MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*"
-_DATE = (
+_DATE_PATTERN = (
     rf"(?:\d{{1,2}}(?:st|nd|rd|th)?\s(?:of\s)?{_MONTH},?\s\d{{4}}|{_MONTH}\s\d{{1,2}}(?:st|nd|rd|th)?,?\s\d{{4}}"
     r"|\d{4}-\d{2}-\d{2}|\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4})"
 )
 _STREET = r"(?:street|st|road|rd|avenue|ave|lane|ln|drive|close|boulevard|blvd|way|court)"
-_UNWELL = r"(?:sick leave|medical leave|absent|off work|suffers?|suffering|treated|recovering)"
-_ILLNESS = r"(?:depression|anxiety|cancer|surgery|asthma|diabetes|pregnancy|stress|burnout|an? operation|treatment)"
+_UNWELL_WORDS = r"(?:sick leave|medical leave|absent|off work|suffers?|suffering|treated|recovering)"
+_ILLNESS_WORDS = (
+    r"(?:depression|anxiety|cancer|surgery|asthma|diabetes|pregnancy|stress|burnout|an? operation|treatment)"
+)
 
-_RULES = {
+_RULES_BY_KIND = {
     Kind.EMAIL: [r"\b[\w.%+-]{1,64}@(?:[a-z0-9-]{1,63}\.){1,8}[a-z]{2,24}\b"],
     Kind.BANK_ACCOUNT: [r"\b(?:account|acct|a/c)\s?(?:number|no|#)?\.?\s?[:#]?\s?\d[\d -]{6,20}\d\b"],
     Kind.NATIONAL_ID: [
@@ -44,10 +46,10 @@ _RULES = {
         rf"\b\d{{1,5}}[a-z]?,?\s(?:[A-Za-z]+\s){{1,3}}{_STREET}\b\.?",
         r"\b(?:home address|lives at|resides at|residence)\s?:?\s?[^\n.;]{5,80}",
     ],
-    Kind.BIRTH_DATE: [rf"\b(?:born(?:\son)?|dob|d\.o\.b\.?|date of birth|birthday)\s?(?:is\s)?[:-]?\s?{_DATE}"],
+    Kind.BIRTH_DATE: [rf"\b(?:born(?:\son)?|dob|d\.o\.b\.?|date of birth|birthday)\s?(?:is\s)?[:-]?\s?{_DATE_PATTERN}"],
     Kind.HEALTH: [
         r"\b(?:is|was|been|being|got) diagnosed with\b",
-        rf"\b{_UNWELL}\s(?:for|from|with)\s{_ILLNESS}\b",
+        rf"\b{_UNWELL_WORDS}\s(?:for|from|with)\s{_ILLNESS_WORDS}\b",
     ],
     Kind.CREDENTIAL: [
         r"\b(?:password|passwd|passcode|pwd|secret|api[ _-]?key|token)\s?(?:is|[:=])\s?[^\s,;]{6,}",
@@ -57,18 +59,18 @@ _RULES = {
     ],
 }
 
-_PATTERNS = [(kind, re.compile(rule, re.IGNORECASE)) for kind, rules in _RULES.items() for rule in rules]
+_KIND_PATTERNS = [(kind, re.compile(rule, re.IGNORECASE)) for kind, rules in _RULES_BY_KIND.items() for rule in rules]
 
 
 class PersonalDataDetector:
-    """A protection.filter.Detector."""
+    """A protection.sensitive_data_filter.Detector."""
 
     def __init__(self, company_email_domains: Sequence[str]) -> None:
         self._company_domains = tuple(domain.lower() for domain in company_email_domains)
 
     def find(self, text: str) -> list[Finding]:
         """Return the personal data in text; company email addresses are not personal."""
-        found = [Finding(kind, m.start(), m.end()) for kind, pattern in _PATTERNS for m in pattern.finditer(text)]
+        found = [Finding(kind, m.start(), m.end()) for kind, pattern in _KIND_PATTERNS for m in pattern.finditer(text)]
         personal = [f for f in found if not (f.kind is Kind.EMAIL and self._is_company(text[f.start : f.end]))]
         return [*personal, *_find_cards(text), *_find_ibans(text), *_find_phones(text)]
 

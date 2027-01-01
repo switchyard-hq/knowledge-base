@@ -1,4 +1,4 @@
-from knowledge_base.documents.text import Block, Passage, pack, read_blocks
+from knowledge_base.documents.passages import Block, Passage, pack, read_blocks
 
 
 def words(text: str) -> int:

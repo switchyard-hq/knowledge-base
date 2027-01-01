@@ -11,7 +11,7 @@ from urllib.parse import quote_plus, unquote_plus
 
 from botocore.exceptions import BotoCoreError, ClientError
 
-from knowledge_base.unavailable import UnavailableError
+from knowledge_base.errors import UnavailableError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -26,7 +26,7 @@ _PAUSE_AFTER_ERROR_SECONDS = 5
 
 
 class SqsQueue:
-    """Implements ingestion.files.Queue."""
+    """Implements ingestion.manage_files.Queue."""
 
     def __init__(self, client: SQSClient, queue_url: str) -> None:
         self._client = client

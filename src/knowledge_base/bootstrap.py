@@ -13,7 +13,7 @@ from prometheus_client import start_http_server
 from psycopg_pool import ConnectionPool
 from qdrant_client import QdrantClient
 
-from knowledge_base.answering.answer import AnswerQuestion
+from knowledge_base.answering.answer_question import AnswerQuestion
 from knowledge_base.config import Config, read_secret, read_token
 from knowledge_base.infra.console_sessions import ConsoleSessions
 from knowledge_base.infra.embedding import Embedder
@@ -34,18 +34,18 @@ from knowledge_base.infra.metrics import (
 from knowledge_base.infra.personal_data_detector import PersonalDataDetector
 from knowledge_base.infra.postgres_register import PostgresRegister, migrate
 from knowledge_base.infra.qdrant_index import QdrantIndex
-from knowledge_base.infra.rest import add_metrics, create_app
-from knowledge_base.infra.rest_admin import add_admin_routes
-from knowledge_base.infra.rest_internal import add_internal_routes, add_text_check
+from knowledge_base.infra.rest_admin_api import add_admin_routes
+from knowledge_base.infra.rest_api import add_metrics, create_app
+from knowledge_base.infra.rest_internal_api import add_internal_routes, add_text_check
 from knowledge_base.infra.s3_bucket import S3Bucket
 from knowledge_base.infra.sqs_worker import SqsQueue, SqsWorker
-from knowledge_base.ingestion.files import ManageFiles, check_all
-from knowledge_base.ingestion.ingest import Ingest
-from knowledge_base.protection.filter import Filter
+from knowledge_base.ingestion.ingest_files import IngestFiles
+from knowledge_base.ingestion.manage_files import ManageFiles, check_all
+from knowledge_base.protection.sensitive_data_filter import SensitiveDataFilter
 
 _LOG = logging.getLogger(__name__)
 # A queue that does not answer must not hold up a Prometheus scrape.
-_QUICK = BotoConfig(connect_timeout=2, read_timeout=2, retries={"total_max_attempts": 1})
+_SHORT_TIMEOUTS = BotoConfig(connect_timeout=2, read_timeout=2, retries={"total_max_attempts": 1})
 
 
 @contextmanager
@@ -76,14 +76,14 @@ def _register(config: Config) -> Iterator[PostgresRegister]:
 def run_api(config: Config, stop: Event) -> None:
     """Answer questions until stop is set, then finish those in hand."""
     embedder = Embedder(config.embedding.cache_dir)
-    sensitive = Filter(PersonalDataDetector(config.protection.company_email_domains))
+    sensitive_data_filter = SensitiveDataFilter(PersonalDataDetector(config.protection.company_email_domains))
     service_token = read_token(config.internal_api.service_token_env)
-    as_service = {"Authorization": f"Bearer {service_token}"}
+    service_headers = {"Authorization": f"Bearer {service_token}"}
     team_manager = httpx.Client(
-        base_url=config.team_manager.url, headers=as_service, timeout=config.team_manager.timeout_seconds
+        base_url=config.team_manager.url, headers=service_headers, timeout=config.team_manager.timeout_seconds
     )
     gateway = httpx.Client(
-        base_url=config.llm_gateway.url, headers=as_service, timeout=config.llm_gateway.timeout_seconds
+        base_url=config.llm_gateway.url, headers=service_headers, timeout=config.llm_gateway.timeout_seconds
     )
     with team_manager, gateway, _storage(config, embedder) as (register, index):
         keys = KeyDirectory(team_manager, config.team_manager.refresh_seconds)
@@ -91,20 +91,20 @@ def run_api(config: Config, stop: Event) -> None:
         refresher.start()
         registry = new_registry()
         search, model = TimedSearch(index, registry), TimedModel(GatewayModel(gateway), registry)
-        answerer = CountedAnswerer(AnswerQuestion(search, register, model, sensitive), registry)
+        answerer = CountedAnswerer(AnswerQuestion(search, register, model, sensitive_data_filter), registry)
         sqs = boto3.client("sqs", region_name=config.aws.region, endpoint_url=config.aws.endpoint_url)
         files = ManageFiles(register, SqsQueue(sqs, config.aws.queue_url))
         app = create_app(answerer, keys, config.llm_gateway.default_model, [register.ping, index.ping])
         add_admin_routes(app, files, read_token(config.admin_api.admin_token_env), ConsoleSessions(team_manager))
         add_internal_routes(app, answerer, keys, config.llm_gateway.default_model, service_token)
-        add_text_check(app, sensitive.kinds_in, service_token)
+        add_text_check(app, sensitive_data_filter.kinds_in, service_token)
         add_metrics(app, HttpMetrics(registry), registry)
         add_key_age(keys.age_seconds, registry)
         registry.register(FileMetrics(register.count_files))
-        quick_sqs = boto3.client(
-            "sqs", region_name=config.aws.region, endpoint_url=config.aws.endpoint_url, config=_QUICK
+        metrics_sqs = boto3.client(
+            "sqs", region_name=config.aws.region, endpoint_url=config.aws.endpoint_url, config=_SHORT_TIMEOUTS
         )
-        registry.register(QueueMetrics(quick_sqs, config.aws.queue_url, config.aws.failed_queue_url))
+        registry.register(QueueMetrics(metrics_sqs, config.aws.queue_url, config.aws.failed_queue_url))
         _serve(
             uvicorn.Config(
                 app,
@@ -135,14 +135,14 @@ def _serve(settings: uvicorn.Config, stop: Event) -> None:
 def run_worker(config: Config, stop: Event) -> None:
     """Process notifications until stop is set, finishing the one in hand."""
     embedder = Embedder(config.embedding.cache_dir)
-    sensitive = Filter(PersonalDataDetector(config.protection.company_email_domains))
+    sensitive_data_filter = SensitiveDataFilter(PersonalDataDetector(config.protection.company_email_domains))
     session = boto3.Session(region_name=config.aws.region)
     bucket = S3Bucket(session.client("s3", endpoint_url=config.aws.endpoint_url), config.aws.bucket)
     with _storage(config, embedder) as (register, index):
-        ingest = Ingest(bucket, FileText(), register, index, sensitive, embedder.count_tokens)
+        ingest_files = IngestFiles(bucket, FileText(), register, index, sensitive_data_filter, embedder.count_tokens)
         queue = session.client("sqs", endpoint_url=config.aws.endpoint_url)
         registry = new_registry()
-        reconcile = TimedReconcile(ingest.reconcile, registry)
+        reconcile = TimedReconcile(ingest_files.reconcile, registry)
         metrics, metrics_thread = start_http_server(config.worker.metrics_port, registry=registry)
         _LOG.info("worker started")
         try:

@@ -12,9 +12,9 @@ from pydantic import AwareDatetime, BaseModel
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
 
-from knowledge_base.documents.register import Status
+from knowledge_base.documents.document import Status
 from knowledge_base.infra.console_sessions import Person
-from knowledge_base.ingestion.files import ManageFiles
+from knowledge_base.ingestion.manage_files import ManageFiles
 
 _LOG = logging.getLogger(__name__)
 # Holds the session of a person signed in to the console; team-manager sets it.

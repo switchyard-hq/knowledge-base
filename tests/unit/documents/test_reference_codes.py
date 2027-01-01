@@ -1,6 +1,6 @@
 import pytest
 
-from knowledge_base.documents.codes import find_codes
+from knowledge_base.documents.reference_codes import find_codes
 
 
 @pytest.mark.parametrize(

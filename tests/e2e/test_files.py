@@ -6,7 +6,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 from conftest import System
-from neighbours import PEOPLE
+from fake_services import PEOPLE
 from qdrant_client import models
 
 from knowledge_base.bootstrap import run_check_all

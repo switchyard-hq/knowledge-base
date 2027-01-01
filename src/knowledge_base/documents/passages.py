@@ -10,7 +10,7 @@ PASSAGE_TOKENS = 350
 OVERLAP_TOKENS = 50
 
 _HEADING = re.compile(r"(#{1,6})[ \t]+(\S.*)")
-_FENCE = ("```", "~~~")
+_CODE_FENCES = ("```", "~~~")
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
 type Section = tuple[str, ...]
@@ -54,7 +54,7 @@ def read_blocks(text: str) -> list[Block]:
             if start == fence:
                 fence = ""
                 close()
-        elif start in _FENCE:
+        elif start in _CODE_FENCES:
             close()
             fence = start
             lines.append(line)

@@ -11,9 +11,9 @@ from conftest import System
 from prometheus_client import CollectorRegistry
 from prometheus_client.parser import text_string_to_metric_families
 
-from knowledge_base.documents.register import Status
+from knowledge_base.documents.document import Status
+from knowledge_base.errors import UnavailableError
 from knowledge_base.infra.metrics import FileMetrics, QueueMetrics
-from knowledge_base.unavailable import UnavailableError
 
 QUERY = "/v1/knowledge/query"
 

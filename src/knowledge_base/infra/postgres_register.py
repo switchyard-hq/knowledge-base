@@ -10,9 +10,9 @@ from psycopg.rows import TupleRow
 from psycopg_pool import ConnectionPool
 from yoyo import get_backend, read_migrations
 
-from knowledge_base.documents.register import Document, Status
-from knowledge_base.ingestion.files import FileRecord
-from knowledge_base.unavailable import UnavailableError
+from knowledge_base.documents.document import Document, Status
+from knowledge_base.errors import UnavailableError
+from knowledge_base.ingestion.manage_files import FileRecord
 
 type Pool = ConnectionPool[psycopg.Connection[TupleRow]]
 
@@ -32,7 +32,7 @@ def migrate(dsn: str) -> None:
 
 
 class PostgresRegister:
-    """Implements ingestion.ingest.Register, ingestion.files.FileRecords and answering.answer.LiveVersions."""
+    """Implements ingest_files.Register, manage_files.FileRecords and answer_question.LiveVersions."""
 
     def __init__(self, pool: Pool) -> None:
         self._pool = pool

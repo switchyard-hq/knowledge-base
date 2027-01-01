@@ -14,11 +14,11 @@ from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, generate_l
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException
 
-from knowledge_base.answering.answer import Answer, Question
-from knowledge_base.answering.reply import MalformedReplyError
+from knowledge_base.answering.answer_question import Answer, Question
+from knowledge_base.answering.model_reply import MalformedReplyError
+from knowledge_base.errors import UnavailableError
 from knowledge_base.infra.gateway_model import GatewayRefusedError
 from knowledge_base.infra.key_directory import Caller
-from knowledge_base.unavailable import UnavailableError
 
 _LOG = logging.getLogger(__name__)
 _RETRY_AFTER_SECONDS = "5"
@@ -117,12 +117,12 @@ _bearer = HTTPBearer(auto_error=False, description="a team's API key")
 
 
 # "default" also keeps FastAPI from describing a 422, which is never sent.
-_ERRORS: dict[int | str, dict[str, Any]] = {"default": {"model": ErrorBody, "description": "Any error"}}
+_ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {"default": {"model": ErrorBody, "description": "Any error"}}
 
 
 def create_app(answerer: Answerer, keys: Keys, default_model: str, checks: Sequence[Callable[[], None]]) -> FastAPI:
     """Return the API; checks raise UnavailableError while something it needs is down."""
-    app = FastAPI(title="Switchyard knowledge base", version="1", redoc_url=None, responses=_ERRORS)
+    app = FastAPI(title="Switchyard knowledge base", version="1", redoc_url=None, responses=_ERROR_RESPONSES)
     _add_error_handlers(app)
 
     def key_holder(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)]) -> Caller:

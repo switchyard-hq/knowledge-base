@@ -15,17 +15,17 @@ import boto3
 import httpx
 import psycopg
 import pytest
+from fake_services import KEYS, SERVICE_TOKEN, FakeServices, run_fake_services
 from mypy_boto3_s3 import S3Client
 from mypy_boto3_sqs import SQSClient
 from mypy_boto3_sqs.literals import QueueAttributeNameType
-from neighbours import KEYS, SERVICE_TOKEN, Neighbours, run_neighbours
 from qdrant_client import QdrantClient
 from testcontainers.core.container import DockerContainer
 from testcontainers.core.wait_strategies import HttpWaitStrategy, LogMessageWaitStrategy
 
 from knowledge_base.bootstrap import run_api, run_worker
 from knowledge_base.config import Config, load_config
-from knowledge_base.logs import set_up_logs
+from knowledge_base.json_logs import set_up_logs
 
 QDRANT_KEY = "qdrant-key-for-tests"
 ADMIN_TOKEN = "admin-token-for-tests-0123456789abcdef"
@@ -38,7 +38,7 @@ class System:
 
     config: Config
     http: httpx.Client
-    neighbours: Neighbours
+    fake_services: FakeServices
     logs: io.StringIO
     dsn: str
     s3: S3Client
@@ -162,15 +162,15 @@ def _connect_bucket_to_queue(s3: S3Client, sqs: SQSClient, bucket: str) -> tuple
     return queue_url, failed_url
 
 
-def _point_at(config: Config, qdrant: str, aws: str, queues: tuple[str, str], neighbours: str) -> Config:
+def _point_at(config: Config, qdrant: str, aws: str, queues: tuple[str, str], fake_services: str) -> Config:
     return config.model_copy(
         update={
             "qdrant": config.qdrant.model_copy(update={"url": qdrant}),
             "aws": config.aws.model_copy(
                 update={"endpoint_url": aws, "queue_url": queues[0], "failed_queue_url": queues[1]}
             ),
-            "team_manager": config.team_manager.model_copy(update={"url": neighbours}),
-            "llm_gateway": config.llm_gateway.model_copy(update={"url": neighbours}),
+            "team_manager": config.team_manager.model_copy(update={"url": fake_services}),
+            "llm_gateway": config.llm_gateway.model_copy(update={"url": fake_services}),
         }
     )
 
@@ -196,14 +196,14 @@ def surroundings() -> Iterator[System]:
         s3 = boto3.client("s3", region_name=config.aws.region, endpoint_url=aws_url)
         sqs = boto3.client("sqs", region_name=config.aws.region, endpoint_url=aws_url)
         queues = _connect_bucket_to_queue(s3, sqs, config.aws.bucket)
-        with run_neighbours() as neighbours:
-            config = _point_at(config, _url(qdrant, 6333), aws_url, queues, neighbours.url)
+        with run_fake_services() as fake_services:
+            config = _point_at(config, _url(qdrant, 6333), aws_url, queues, fake_services.url)
             logs = io.StringIO()
             with redirect_stdout(logs):
                 set_up_logs(config.log.level)
             client = QdrantClient(url=config.qdrant.url, api_key=QDRANT_KEY)
             http = httpx.Client(base_url=f"http://127.0.0.1:{config.server.port}", timeout=PATIENCE_SECONDS)
-            yield System(config, http, neighbours, logs, dsn, s3, sqs, client, qdrant)
+            yield System(config, http, fake_services, logs, dsn, s3, sqs, client, qdrant)
     finally:
         for container in containers:
             container.stop()

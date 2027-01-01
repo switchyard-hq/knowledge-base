@@ -2,7 +2,7 @@ from time import perf_counter
 
 import pytest
 
-from knowledge_base.protection.pay import has_pay_column, mentions_amount, mentions_pay, tells_pay
+from knowledge_base.protection.pay_detection import has_pay_column, mentions_amount, mentions_pay, tells_pay
 
 TELLS_PAY = [
     "Sara Khan's salary is $200,000 a year.",

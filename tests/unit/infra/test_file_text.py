@@ -5,10 +5,10 @@ from zipfile import ZIP_DEFLATED, ZipFile
 import pytest
 from office_files import pdf, word
 
-from knowledge_base.documents.text import Block, read_blocks
+from knowledge_base.documents.passages import Block, read_blocks
 from knowledge_base.infra.file_text import FileText
-from knowledge_base.ingestion.ingest import UnreadableFileError
-from knowledge_base.protection.filter import Filter, RefusedFileError
+from knowledge_base.ingestion.ingest_files import UnreadableFileError
+from knowledge_base.protection.sensitive_data_filter import RefusedFileError, SensitiveDataFilter
 
 READER = FileText()
 LEAVE = "Every employee gets 90 days of paid parental leave."
@@ -57,13 +57,13 @@ def test_word_headings_become_sections() -> None:
 def test_a_payroll_table_is_refused_in_every_format(name: str, make: Make, title: list[tuple[str, ...]]) -> None:
     blocks = read_blocks(READER.read(name, make("Staff", ["Our people."], title + PAYROLL)))
     with pytest.raises(RefusedFileError):
-        Filter(NothingFound()).clean_blocks(blocks)  # type: ignore[arg-type]
+        SensitiveDataFilter(NothingFound()).clean_blocks(blocks)  # type: ignore[arg-type]
 
 
 def test_a_payroll_table_over_two_pdf_pages_is_refused() -> None:
     rows = [*PAYROLL, *[(f"Person {n}", "Lahore", str(200000 + n)) for n in range(60)]]
     with pytest.raises(RefusedFileError):
-        Filter(NothingFound()).clean_blocks(read_blocks(READER.read("a.pdf", pdf("Staff", [], rows))))  # type: ignore[arg-type]
+        SensitiveDataFilter(NothingFound()).clean_blocks(read_blocks(READER.read("a.pdf", pdf("Staff", [], rows))))  # type: ignore[arg-type]
 
 
 def test_text_deleted_in_word_stays_deleted() -> None:

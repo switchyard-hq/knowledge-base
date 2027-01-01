@@ -3,7 +3,7 @@ from time import perf_counter
 import pytest
 
 from knowledge_base.infra.personal_data_detector import PersonalDataDetector
-from knowledge_base.protection.filter import Kind
+from knowledge_base.protection.sensitive_data_filter import Kind
 
 
 @pytest.fixture(scope="module")

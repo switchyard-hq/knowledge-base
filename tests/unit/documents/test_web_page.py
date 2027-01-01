@@ -1,6 +1,6 @@
 import pytest
 
-from knowledge_base.documents.text import Block, read_blocks
+from knowledge_base.documents.passages import Block, read_blocks
 from knowledge_base.documents.web_page import page_to_markdown
 
 

@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from botocore.exceptions import ClientError
 
-from knowledge_base.ingestion.ingest import FileInfo
+from knowledge_base.ingestion.ingest_files import FileInfo
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -19,7 +19,7 @@ _REPORTED_PREFIX = "knowledge/"
 
 
 class S3Bucket:
-    """Implements ingestion.ingest.Bucket and ingestion.files.Folder.
+    """Implements ingestion.ingest_files.Bucket and ingestion.manage_files.Folder.
 
     It needs read and list rights: without list, S3 calls a missing file 403.
     """
