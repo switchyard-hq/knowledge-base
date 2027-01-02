@@ -76,7 +76,7 @@ test-load: ## Load test (needs Docker): LOAD_RATE questions a second for LOAD_SE
 test-all: ## Both suites side by side.
 	$(MAKE) -j2 test test-e2e
 
-cover: ## Merge the coverage data; fail under 80 percent.
+cover: ## Merge the coverage data; fail under 90 percent.
 	$(UV) run coverage combine --keep --data-file=coverage/all $(wildcard coverage/unit coverage/e2e)
 	$(UV) run coverage xml --data-file=coverage/all -o coverage/coverage.xml
 	$(UV) run coverage report --data-file=coverage/all
