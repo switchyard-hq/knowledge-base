@@ -9,7 +9,7 @@ UV    ?= uv
 # The image's name, and the most it may weigh, in MB: the search model and
 # its libraries are most of it.
 IMAGE        ?= knowledge-base
-IMAGE_MAX_MB ?= 700
+IMAGE_MAX_MB ?= 200
 # The load test's rate, in questions a second, and the length of each of its two parts.
 LOAD_RATE    ?= 10
 LOAD_SECONDS ?= 25
@@ -56,8 +56,8 @@ check-contracts: ## Check resources/contracts matches the canonical contracts in
 
 docker: ## Build the image; fail if it is over IMAGE_MAX_MB.
 	docker build -t $(IMAGE) .
-	@size=$$(docker image inspect $(IMAGE) --format '{{.Size}}'); \
-	echo "image $(IMAGE): $$((size / 1000000)) MB (budget $(IMAGE_MAX_MB) MB)"; \
+	@size=$$(docker save $(IMAGE) | gzip -c | wc -c); \
+	echo "image $(IMAGE): $$((size / 1000000)) MB to download (budget $(IMAGE_MAX_MB) MB)"; \
 	test $$size -le $$(($(IMAGE_MAX_MB) * 1000000))
 
 # ---- Tests ------------------------------------------------------------------
