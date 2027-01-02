@@ -190,7 +190,7 @@ make all       # install, lint, types, unit tests: everything a PR needs without
 make test-e2e  # both processes over PostgreSQL, Qdrant and an S3 and SQS emulator
 make test-all  # both suites side by side
 make test-load # the load test, about a minute and a half
-make cover     # unit and e2e coverage merged; fails under 80%
+make cover     # unit and e2e coverage merged; fails under 90%
 make docker    # the image, failing over its size budget
 ```
 
